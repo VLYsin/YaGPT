@@ -1,5 +1,9 @@
 # YaGPT — Local Voice Assistant (Core + Client)
 
+> ⚠️ **Status: work in progress (WIP).** The project is under active development: features, APIs, configuration and station behaviour may change, and some parts are not yet fully verified on real hardware. Use at your own risk.
+>
+> ⚠️ **Статус: проект в разработке.** Проект активно дорабатывается: функции, API, конфигурация и поведение станции могут меняться, часть возможностей ещё не проверена на реальном оборудовании. Используйте на свой риск.
+
 **Language:** [English](#english) · [Русский](#russian)
 
 <a id="english"></a>
