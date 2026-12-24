@@ -10157,6 +10157,68 @@
           }
         }
       }
+    },
+    "/v1/voice/bridge/status": {
+      "get": {
+        "summary": "Состояние голосового моста",
+        "description": "Готовность моста, имена виртуальных устройств и диагностика выделенного браузера; секреты не возвращаются.",
+        "tags": [
+          "Voice"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Bearer token required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/voice/bridge/probe": {
+      "post": {
+        "summary": "Проверка маршрута виртуального микрофона",
+        "description": "Подаёт синтетический тон в input sink и проверяет захват с виртуального микрофона. Устройства по умолчанию не меняются.",
+        "tags": [
+          "Voice"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Bearer token required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   }
 }

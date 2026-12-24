@@ -212,7 +212,8 @@ func (b *voiceBridge) prepareBrowserAudio(ctx context.Context) (bool, error) {
 
 // browserStatus reports best-effort bridge diagnostics for /v1/voice/bridge/status.
 func (b *voiceBridge) browserStatus(ctx context.Context) map[string]any {
-	out := map[string]any{"browser_profile": browserProfilePath()}
+	profile := browserProfilePath()
+	out := map[string]any{"browser_profile": profile, "browser_running": len(chromiumPIDsWithProfile(profile)) > 0}
 	if b == nil || !b.enabled {
 		out["browser_capture"] = false
 		return out

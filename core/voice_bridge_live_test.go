@@ -37,7 +37,9 @@ func TestVoiceBridgeLive(t *testing.T) {
 		time.Sleep(900 * time.Millisecond)
 		_ = exec.CommandContext(ctx, "paplay", "--device="+b.outputSink, reply).Run()
 	}()
-	out, err := b.Exchange(ctx, turnWAV())
+	// Capture only: the browser route check (Exchange) is covered by
+	// TestVoiceBridgeProbeLive and needs a running dedicated Chromium.
+	out, err := b.capture(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -270,7 +270,7 @@ done:
 	if pcm.Len() == 0 || speech < int(bridgeMinSpeech/time.Millisecond) {
 		return nil, errVoiceBridgeNoSpeech
 	}
-	return encodePCMWAV(pcm.Bytes(), bridgeRate), nil
+	return encodePCMWAV(limitSpeechPCM(pcm.Bytes(), bridgeRate), bridgeRate), nil
 }
 
 func rms16(p []byte) float64 {

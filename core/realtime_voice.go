@@ -56,6 +56,7 @@ func (s *core) registerRealtimeVoice(mux *http.ServeMux) {
 		}
 		respond(w, 200, data)
 	}))
+	mux.HandleFunc("POST /v1/voice/bridge/probe", s.protected(s.voiceBridgeProbe))
 	mux.HandleFunc("POST /v1/voice/realtime/preview", s.protected(realtimeVoicePreview))
 }
 

@@ -23,10 +23,10 @@
 ## Как работает один голосовой оборот
 
 1. Станция записывает фразу (кнопка/talk) и отправляет WAV 16 кГц моно на `POST /device/v1/turn` (или `/device/v1/turn-stream`).
-2. Core проигрывает этот WAV в виртуальный sink `yagpt_voice_input`. Браузер Chrome с открытым официальным ChatGPT Voice выбирает микрофон `YaGPT_Browser_Input.monitor`.
+2. Core проигрывает этот WAV в виртуальный sink `yagpt_voice_input`. Браузер Chrome с открытым официальным ChatGPT Voice выбирает микрофон `YaGPT_Browser_Microphone` (remap-source `yagpt_voice_input_mic`; monitor — только запасной вариант).
 3. ChatGPT отвечает голосом в sink `yagpt_voice_output` (в браузере выбран динамик `YaGPT_Browser_Output`).
 4. Core параллельно с воспроизведением вопроса запускает захват `yagpt_voice_output.monitor` через `parec`, отбрасывает кадры старше 120 мс, ждёт начало речи (порог RMS), собирает ответ и завершает запись после 1,2 с тишины. Перед ходом проверяет потоки выделенного Chromium-профиля в PulseAudio/PipeWire: переводит source-output на `yagpt_voice_input_mic` (или monitor), sink-input на `yagpt_voice_output`, снимает mute только с этих потоков; если активного захвата браузера нет — сразу возвращает `voice_bridge_unavailable`.
-5. Ответ WAV 16 кГц возвращается станции и воспроизводится.
+5. Ответ проходит пиковый лимитер (подъём до +6 дБ, потолок 0,95 полной шкалы, восстановление усиления только в цифровой тишине) и возвращается станции WAV 16 кГц.
 
 Один оборот — один запрос: мост полудуплексный, перебивание и постоянный диалог не реализованы. Пока ChatGPT молчит больше 30 с, возвращается `voice_bridge_timeout`. Вход в аккаунт и выбор голоса остаются в официальном браузере; cookies и сессии не экспортируются и не сохраняются Core.
 
@@ -51,11 +51,20 @@ TOKEN="$(cat state/api-token)"
 curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:18780/v1/voice/bridge/status
 ```
 
-Ответ содержит `enabled`, `ready`, имена sink-ов и `local_speech: false`. В Web UI раздел «Голос» показывает состояние моста и позволяет отправить WAV на проверку.
+Ответ содержит `enabled`, `ready`, имена sink-ов, `local_speech: false`, а для браузерного режима — `browser_profile`, `browser_running`, `browser_capture`, `browser_error`. В Web UI раздел «Голос» показывает состояние моста и позволяет отправить WAV на проверку.
+
+Диагностика маршрута микрофона без браузера и ChatGPT (короткий тон 440 Гц подаётся в `yagpt_voice_input` и снимается с `yagpt_voice_input_mic`; глобальные устройства не меняются):
+
+```sh
+curl -s -X POST -H "Authorization: Bearer $TOKEN" http://127.0.0.1:18780/v1/voice/bridge/probe
+```
+
+Поля ответа: `microphone_route_ok`, `peak_rms`, `input_source`, `browser_running`, `browser_capture`, `browser_error`; `ok` истинен только когда тон прошёл и в выделенном браузере есть активный захват микрофона.
 
 Опциональная live-проверка только с PulseAudio (без браузера и ChatGPT, синтетический тон):
 
 ```sh
+YAGPT_VOICE_BRIDGE=1 YAGPT_VOICE_BRIDGE_LIVE_TEST=1 go test -run TestVoiceBridgeProbeLive -v .
 YAGPT_VOICE_BRIDGE=1 YAGPT_VOICE_BRIDGE_LIVE_TEST=1 go test -run TestVoiceBridgeLive -v .
 ```
 
@@ -77,4 +86,4 @@ python3 scripts/browser-voice-audio.py prepare
 sh scripts/browser-voice-open.sh https://chatgpt.com/
 ```
 
-Из [Alisa-ChatGPT-voice-assistant](https://github.com/rison1337/Alisa-ChatGPT-voice-assistant) перенесены: отдельный remap-source для микрофона, маршрутизация и снятие mute у потоков выделенного Chromium-профиля, параллельный захват ответа во время вопроса и отбрасывание устаревших кадров >120 мс. Не переносились патчи Quasar/VQE, SSH-аудиотап станции и автоматизация входа/управления браузером; cookies не читаются. Free/Plus на живом аккаунте проверены авторами Alisa Voice; наш мост проверялся синтетическим тоном.
+Из [Alisa-ChatGPT-voice-assistant](https://github.com/rison1337/Alisa-ChatGPT-voice-assistant) перенесены: отдельный remap-source для микрофона, маршрутизация и снятие mute у потоков выделенного Chromium-профиля, параллельный захват ответа во время вопроса, отбрасывание устаревших кадров >120 мс, пиковый лимитер ответа (SpeechGain), диагностика маршрута тоном (voice_probe) и признак запущенного выделенного браузера в статусе. Не переносились патчи Quasar/VQE, SSH-аудиотап станции и автоматизация входа/управления браузером; cookies не читаются. Free/Plus на живом аккаунте проверены авторами Alisa Voice; наш мост проверялся синтетическим тоном.
