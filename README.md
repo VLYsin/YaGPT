@@ -62,6 +62,7 @@ YaGPT is a local voice-assistant platform made of two parts: a server **Core** a
 - [Repository structure](#repository-structure)
 - [Core (server)](#core-server)
 - [Client (station)](#client-station)
+- [Donations](#donations)
 - [Security](#security)
 - [License](#license)
 - [Русская версия](#russian)
@@ -72,6 +73,7 @@ YaGPT is a local voice-assistant platform made of two parts: a server **Core** a
 .
 ├── README.md
 ├── LICENSE
+├── DONATE.md
 ├── core/        # server (Go 1.26, Docker, Web UI, assets)
 │   ├── cmd/     # yagpt-backup, yagpt-doctor, yagpt-provision
 │   ├── assets/  # Web UI, Swagger, OpenAPI
@@ -135,6 +137,13 @@ Station configuration and state (`/data/opt/etc/yagpt-client/`) live only on the
 More: [client/README.md](client/README.md).
 
 <a id="security"></a>
+### Donations
+
+YaGPT is free and open-source (MIT). Donations are voluntary and help cover development time, home-server costs and provider quotas (Gemini Live, ChatGPT Voice).
+
+- Crypto via **xRocket Pay**: open-amount invoice, minimum **1 USDT**, no expiry — <https://t.me/xrocket?start=inv_Rn6wyWlTQZn4oxO>
+- Details and notes: [DONATE.md](DONATE.md)
+
 ### Security
 
 - The admin API listens only on `127.0.0.1`; do not expose it to the internet.
@@ -150,6 +159,7 @@ This project is released under the **MIT License** (free and open source). See [
 - [Core README](core/README.md)
 - [Client README](client/README.md)
 - [Documentation](core/docs/)
+- [Donations](DONATE.md)
 - [Back to top](#yagpt--local-voice-assistant-core--client)
 
 ---
@@ -216,6 +226,7 @@ YaGPT — локальная платформа голосового ассис�
 - [Структура репозитория](#структура-репозитория)
 - [Ядро (сервер)](#ядро-сервер)
 - [Клиент (станция)](#клиент-станция)
+- [Донаты](#донаты)
 - [Безопасность](#безопасность)
 - [Лицензия](#лицензия)
 - [English version](#english)
@@ -226,6 +237,7 @@ YaGPT — локальная платформа голосового ассис�
 .
 ├── README.md
 ├── LICENSE
+├── DONATE.md
 ├── core/        # ядро (Go 1.26, Docker, Web UI, assets)
 │   ├── cmd/     # yagpt-backup, yagpt-doctor, yagpt-provision
 │   ├── assets/  # Web UI, Swagger, OpenAPI
@@ -289,6 +301,13 @@ GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /tm
 Подробнее: [client/README.md](client/README.md).
 
 <a id="безопасность"></a>
+### Донаты
+
+YaGPT — бесплатное открытое ПО (MIT). Донаты добровольны и помогают покрывать время разработки, расходы на домашний сервер и квоты провайдеров (Gemini Live, ChatGPT Voice).
+
+- Криптовалюта через **xRocket Pay**: инвойс с открытой суммой, минимум **1 USDT**, бессрочный — <https://t.me/xrocket?start=inv_Rn6wyWlTQZn4oxO>
+- Подробности и примечания: [DONATE.md](DONATE.md)
+
 ### Безопасность
 
 - Административный API слушает только `127.0.0.1`; не открывайте его в интернет.
@@ -304,4 +323,5 @@ GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /tm
 - [README ядра](core/README.md)
 - [README клиента](client/README.md)
 - [Документация](core/docs/)
+- [Донаты](DONATE.md)
 - [Наверх](#yagpt--local-voice-assistant-core--client)
