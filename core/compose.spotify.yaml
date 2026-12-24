@@ -1,0 +1,9 @@
+services:
+  core:
+    volumes:
+      - type: bind
+        source: ./runtime/spotify/soloist
+        target: /opt/spotify/soloist
+        read_only: true
+        bind:
+          create_host_path: false

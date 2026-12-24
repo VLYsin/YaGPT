@@ -1,0 +1,100 @@
+#!/bin/sh
+# Optional application hook for the known Mini 2 build, never a firmware hook.
+# Inert unless explicitly opted in. Never enables SSH, ADB or an audio socket.
+set -eu
+PATH=/usr/bin:/bin
+export PATH
+umask 077
+SELF=/etc/init.d/S99zyagpt-wake
+BASE=/data/opt/etc/yagpt-client
+D=$BASE/wake-experimental
+W=$D/wake-control
+M=$D/explicit-boot.enabled
+R=/tmp/yagpt-explicit-boot
+O=ab2657934d990088416c77b33c667955134bef6cf574a2a9e82afb3582e798b8
+# Only a regular file owned by root, without group/other write or set-id.
+owned_file(){ [ -f "$1" ] && [ ! -L "$1" ] && ls -ldn "$1" | awk 'NR==1 {ok=($3==0 && $1 ~ /^-[r-][w-][x-][r-]-[x-][r-]-[x-]$/)} END{exit !(NR==1 && ok)}'; }
+safe_dir(){ [ -d "$1" ] && [ ! -L "$1" ] && ls -ldn "$1" | awk 'NR==1 {ok=($3==0 && $1 ~ /^d[r-][w-][x-][r-]-[x-][r-]-[x-]$/)} END{exit !(NR==1 && ok)}'; }
+private_dir(){ safe_dir "$1" && ls -ldn "$1" | awk 'NR==1{ok=($1=="drwx------")}END{exit !(NR==1 && ok)}'; }
+pin(){ owned_file "$1" && [ "$(sha256sum "$1" | cut -d' ' -f1)" = "$2" ]; }
+data_link_ok(){
+ [ -L "$1" ] && [ "$(readlink "$1")" = "$2" ] &&
+ ls -ldn "$1" | awk 'NR==1 {ok=($3==0 && substr($1,1,1)=="l")} END{exit !(NR==1 && ok)}'
+}
+wait_lock(){
+ left=$1
+ while ! flock -n 6;do
+  [ "$left" -gt 0 ] || return 1
+  sleep 1 || return 1
+  left=$((left-1))
+ done
+}
+paths(){
+ safe_dir / && safe_dir /bkupgrade && safe_dir /bkupgrade/data && data_link_ok /data /bkupgrade/data || return 1
+ for p in /data/opt /data/opt/bin /data/opt/etc "$BASE" "$D";do safe_dir "$p" || return 1;done
+}
+supervisor_pin(){ paths && pin "$W" 9e4d0ff7d2a1dbd327b7093ffb717315878bcc6ee84779dd2f6a12479f86febf; }
+optin(){
+ private_dir "$D" && owned_file "$M" &&
+ ls -ldn "$M" | awk 'NR==1{ok=($1=="-rw-------" && $5==19)}END{exit !(NR==1 && ok)}' &&
+ pin "$M" a3acbf2aaf9ba4491d6be41f4782f05fc2461a3c654d5c7eea30f4581b93cb9d
+}
+pins(){
+ supervisor_pin && optin &&
+ pin /data/opt/bin/yagpt-station 4c960c99dce83fc13056064ff19e46252e6a6c7821b89ba05329a2c35ea3e0a7 &&
+ pin /data/opt/bin/yagpt-station-display a99d1e7785791458b993a38e37e895bb6764e4afe5d67d33872a1eceb3a2b849 &&
+ pin "$D/yagpt-wake-router" 9e362e9578a70289d9b1019734e309ba54689e6177c1a30cf0941e7d1928a898 &&
+ pin "$D/libasound_module_pcm_rwake.so" ff86b841a6f7fcaea94f045847863c95593adce5064202f53672440df7614ce7 &&
+ pin "$D/asound.candidate.conf" e057cd6efcf35fe9bddf34b3fe1f9ad976f414b2e0fdcb6b0b3055b2ed40bea4
+}
+original(){ [ "$(sha256sum /etc/asound.conf | cut -d' ' -f1)" = "$O" ] && ! grep -q ' /etc/asound.conf ' /proc/mounts; }
+ready(){
+ [ "$(cat /sys/class/gpio/gpio414/direction 2>/dev/null)" = in ] &&
+ [ "$(cat /sys/class/gpio/gpio414/value 2>/dev/null)" = 1 ] &&
+ [ "$(cat /proc/asound/card0/pcm0p/sub0/status 2>/dev/null)" = closed ] &&
+ grep -q '^state: RUNNING' /proc/asound/card0/pcm1c/sub0/status &&
+ grep -q '^state: RUNNING' /proc/asound/card0/pcm0c/sub0/status
+}
+runtime(){
+ if [ ! -e "$R" ] && [ ! -L "$R" ]; then mkdir -m 700 "$R" 2>/dev/null || true;fi
+ private_dir "$R"
+}
+same(){ [ -f "$R/request" ] && [ "$(cat "$R/request")" = "$1" ]; }
+stop_ours(){
+ [ -f "$R/owned" ] || return 0
+ supervisor_pin || return 1
+ "$W" stop 6>&- && original && rm -f "$R/owned"
+}
+worker(){
+ exec 6>"$R/lock";wait_lock 2 || return 0
+ same "$1" && pins && original || return 0
+ i=0
+ while [ "$i" -lt 60 ];do
+  same "$1" && optin || return 0
+  ready && break
+  sleep 1;i=$((i+1))
+ done
+ [ "$i" -lt 60 ] && same "$1" && pins && original && ready || return 0
+ # Do not adopt a manually started supervisor or an existing microphone window.
+ [ ! -e /tmp/yagpt-wake/supervisor.pid ] && [ ! -e /tmp/yagpt-wake/pcm.sock ] || return 0
+ printf '%s\n' "$1" > "$R/owned"
+ if ! "$W" start 6>&- || ! same "$1" || ! optin;then stop_ours;return;fi
+}
+case "${1:-start}" in
+ start)
+  [ -f "$M" ] || exit 0
+  pins && original && runtime || exit 0
+  exec 6>"$R/lock";flock -n 6 || exit 0
+  [ ! -e "$R/owned" ] || exit 0
+  generation=$(cat /proc/sys/kernel/random/uuid);[ "${#generation}" -eq 36 ] || exit 0
+  printf '%s\n' "$generation" > "$R/request.new";mv "$R/request.new" "$R/request"
+  # Never delay the native boot sequence.
+  nohup "$SELF" worker "$generation" 6>&- </dev/null >"$R/start.log" 2>&1 &
+  ;;
+ worker) private_dir "$R" && worker "${2:-}";;
+ stop)
+  [ -e "$R" ] || exit 0;private_dir "$R" || exit 1
+  rm -f "$R/request"
+  exec 6>"$R/lock";wait_lock 125 || exit 1;stop_ours;;
+ *) exit 2;;
+esac

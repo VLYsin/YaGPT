@@ -1,0 +1,562 @@
+package main
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"log"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/coder/websocket"
+)
+
+// geminiVoice uses the official Gemini Live API (BidiGenerateContent) over
+// WebSocket with a server-side Google AI Studio API key.
+type geminiVoice struct {
+	keyPath      string
+	endpoint     string
+	model        string
+	voice        string
+	instructions string
+}
+
+var errGeminiNotConfigured = errors.New("gemini live api key is not configured")
+
+type voiceToolFunc func(ctx context.Context, name string, args map[string]any) (map[string]any, error)
+
+func newGeminiVoice() *geminiVoice {
+	return &geminiVoice{
+		keyPath:      envOr("YAGPT_GEMINI_KEY_FILE", dataDir+"/secrets/gemini-api-key"),
+		endpoint:     envOr("YAGPT_GEMINI_WS_URL", "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"),
+		model:        geminiLiveModel(),
+		voice:        envOr("YAGPT_GEMINI_VOICE", "Puck"),
+		instructions: envOr("YAGPT_GEMINI_INSTRUCTIONS", "ВАЖНО: отвечай ТОЛЬКО на русском языке (ru-RU), никогда не переходи на португальский, английский или другой язык, даже если услышишь его. Ты голосовой ассистент. Отвечай предельно кратко и естественно по-русски: обычно одно короткое предложение (до 12 слов), если пользователь явно не просит подробнее. Для будильника вызывай set_alarm, для таймера set_timer, для напоминания set_reminder, для заметок/покупок/дел — notes_control, для секундомера — stopwatch_control. Для любых вопросов о погоде всегда вызывай локальный инструмент: get_weather для текущей/сегодня/завтра и get_weather_week для прогноза на неделю; отвечай по его данным, не выдумывай погоду. Отвечай о погоде очень кратко: для текущей погоды — одно короткое предложение; для недели — короткий список по дням.  Когда пользователь просит включить песню, музыку, исполнителя или радио — вызывай play_music. Когда пользователь говорит «звук 30», «громкость 30», «поставь громкость 30 процентов» или другое число — всегда вызывай set_volume с value равным числу от 0 до 100. Отдельные громкости: «громкость музыки 30» — set_volume(value=30, target=music), «громкость будильника 40» — target=alarm, «громкость таймера 30» — target=timer, «громкость ассистента/речи 50» — target=speech. Без уточнения используй target=music. Когда просит «смени звук будильника на мягкий/классический/яркий» — вызывай set_alarm_tone с tone soft/classic/bright. Если звенит будильник и пользователь говорит «пауза» или «отложи» — вызывай alarm_control action=pause, «стоп» — action=stop. Когда просит «громче» или «тише» — вызывай music_control с action volume_up или volume_down (и тем же target, если он назван). Для паузы, продолжения, остановки, статуса, следующего/предыдущего трека или лайка — music_control. Для света, выключателей и телевизоров (Home Assistant) вызывай home_control: name — название как сказал пользователь (например «свет в спальне», «телевизор в гостиной»), action — turn_on, turn_off, media_play, media_pause, media_stop, media_next_track, media_previous_track. Не говори, что команда выполнена, если инструмент вернул ошибку; сообщи причину."),
+	}
+}
+
+func savedModelFile(path, def string) string {
+	if b, e := readLocalState(path, 256, 0600); e == nil {
+		if v := strings.TrimSpace(string(b)); geminiModelSlug.MatchString(v) {
+			return v
+		}
+	}
+	return def
+}
+
+func geminiLiveModel() string {
+	if v := strings.TrimSpace(os.Getenv("YAGPT_GEMINI_MODEL")); v != "" {
+		return v
+	}
+	return savedModelFile(filepath.Join(dataDir, "gemini-live-model"), "gemini-4-live")
+}
+
+func (g *geminiVoice) loadKey() (string, error) {
+	b, e := readLocalState(g.keyPath, 4096, 0600)
+	if e != nil {
+		return "", e
+	}
+	key := strings.TrimSpace(string(b))
+	if key == "" || len(key) > 512 || strings.ContainsAny(key, " \t\r\n") {
+		return "", errors.New("invalid gemini api key file")
+	}
+	return key, nil
+}
+
+func (g *geminiVoice) Ready(context.Context) bool {
+	if g.endpoint == "" || g.model == "" {
+		return false
+	}
+	_, e := g.loadKey()
+	return e == nil
+}
+
+func (g *geminiVoice) setupPayload() map[string]any {
+	return map[string]any{
+		"setup": map[string]any{
+			"model": "models/" + g.model,
+			"generationConfig": map[string]any{
+				"responseModalities": []string{"AUDIO"},
+				"speechConfig": map[string]any{
+					"languageCode": "ru-RU",
+					"voiceConfig": map[string]any{
+						"prebuiltVoiceConfig": map[string]any{"voiceName": g.voice},
+					},
+				},
+			},
+			"systemInstruction": map[string]any{
+				"parts": []map[string]any{{"text": g.instructions + "\n" + voiceTimeNote()}},
+			},
+			"tools": []map[string]any{{
+				"functionDeclarations": []map[string]any{
+					{
+						"name":        "play_music",
+						"description": "Найти и включить песню, музыку, исполнителя или радиостанцию на колонке.",
+						"parameters": map[string]any{
+							"type": "OBJECT",
+							"properties": map[string]any{
+								"query": map[string]any{"type": "STRING", "description": "Название песни, исполнителя, жанра или радиостанции"},
+							},
+							"required": []string{"query"},
+						},
+					},
+					{
+						"name":        "home_control",
+						"description": "Управлять разрешённым устройством Home Assistant: свет, выключатель, телевизор/media_player.",
+						"parameters": map[string]any{
+							"type": "OBJECT",
+							"properties": map[string]any{
+								"name":   map[string]any{"type": "STRING", "description": "Название устройства, например свет в спальне или телевизор в гостиной"},
+								"action": map[string]any{"type": "STRING", "enum": []string{"turn_on", "turn_off", "media_play", "media_pause", "media_stop", "media_next_track", "media_previous_track"}},
+							},
+							"required": []string{"name", "action"},
+						},
+					},
+					{
+						"name":        "music_control",
+						"description": "Управлять воспроизведением на колонке: pause, resume, stop, status, volume, volume_up, volume_down, next, previous, like (сохранить текущий трек в Избранное).",
+						"parameters": map[string]any{
+							"type": "OBJECT",
+							"properties": map[string]any{
+								"action": map[string]any{"type": "STRING", "enum": []string{"pause", "resume", "stop", "status", "volume", "volume_up", "volume_down", "next", "previous", "like"}},
+								"value":  map[string]any{"type": "INTEGER"},
+							},
+							"required": []string{"action"},
+						},
+					},
+					{
+						"name":        "set_volume",
+						"description": "Установить громкость в процентах от 0 до 100. Используй для фраз «звук 30», «громкость 30», «громкость музыки 30», «громкость будильника 60», «громкость ассистента 50».",
+						"parameters": map[string]any{
+							"type": "OBJECT",
+							"properties": map[string]any{
+								"value":  map[string]any{"type": "INTEGER", "description": "Громкость в процентах от 0 до 100"},
+								"target": map[string]any{"type": "STRING", "enum": []string{"music", "alarm", "timer", "speech"}, "description": "Категория: music — музыка/радио, alarm — будильник, timer — таймер, speech — речь ассистента"},
+							},
+							"required": []string{"value"},
+						},
+					},
+					{
+						"name":        "set_alarm_tone",
+						"description": "Сменить мелодию будильника: soft — тихая восходящая, gentle — мягкая, classic — классическая, bright — яркая.",
+						"parameters": map[string]any{
+							"type": "OBJECT",
+							"properties": map[string]any{
+								"tone": map[string]any{"type": "STRING", "enum": []string{"soft", "gentle", "classic", "bright"}},
+							},
+							"required": []string{"tone"},
+						},
+					},
+					{
+						"name":        "alarm_control",
+						"description": "Управлять звонящим будильником/таймером: pause/snooze — пауза (будильник отложить на 5 минут, таймер заморозить), resume — продолжить таймер, stop — остановить.",
+						"parameters": map[string]any{
+							"type": "OBJECT",
+							"properties": map[string]any{
+								"action": map[string]any{"type": "STRING", "enum": []string{"pause", "snooze", "resume", "stop"}},
+							},
+							"required": []string{"action"},
+						},
+					},
+					{
+						"name":        "set_alarm",
+						"description": "Создать будильник на местное время. time — ЧЧ:ММ (24 часа). date — YYYY-MM-DD или не указывай для ближайшего будущего (сегодня/завтра). repeat: once, daily, weekdays, weekends.",
+						"parameters": map[string]any{
+							"type": "OBJECT",
+							"properties": map[string]any{
+								"time":   map[string]any{"type": "STRING", "description": "Время будильника ЧЧ:ММ"},
+								"date":   map[string]any{"type": "STRING", "description": "Дата YYYY-MM-DD; можно не указывать"},
+								"label":  map[string]any{"type": "STRING", "description": "Название будильника"},
+								"repeat": map[string]any{"type": "STRING", "enum": []string{"once", "daily", "weekdays", "weekends"}},
+							},
+							"required": []string{"time"},
+						},
+					},
+					{
+						"name":        "set_timer",
+						"description": "Запустить таймер. duration_seconds — длительность в секундах (например 2 минуты = 120); можно передать minutes и seconds.",
+						"parameters": map[string]any{
+							"type": "OBJECT",
+							"properties": map[string]any{
+								"duration_seconds": map[string]any{"type": "INTEGER", "description": "Длительность в секундах"},
+								"minutes":          map[string]any{"type": "INTEGER"},
+								"seconds":          map[string]any{"type": "INTEGER"},
+								"label":            map[string]any{"type": "STRING"},
+							},
+						},
+					},
+					{
+						"name":        "set_reminder",
+						"description": "Создать голосовое напоминание на местное время. text — что напомнить, time — ЧЧ:ММ, date — YYYY-MM-DD или не указывай, repeat — once или daily.",
+						"parameters": map[string]any{
+							"type": "OBJECT",
+							"properties": map[string]any{
+								"text":   map[string]any{"type": "STRING"},
+								"time":   map[string]any{"type": "STRING", "description": "ЧЧ:ММ"},
+								"date":   map[string]any{"type": "STRING", "description": "YYYY-MM-DD; можно не указывать"},
+								"repeat": map[string]any{"type": "STRING", "enum": []string{"once", "daily"}},
+							},
+							"required": []string{"text", "time"},
+						},
+					},
+					{
+						"name":        "notes_control",
+						"description": "Заметки, список покупок и список дел: add — добавить текст, list — показать, check — отметить выполненным, delete — удалить.",
+						"parameters": map[string]any{
+							"type": "OBJECT",
+							"properties": map[string]any{
+								"action": map[string]any{"type": "STRING", "enum": []string{"add", "list", "check", "delete"}},
+								"kind":   map[string]any{"type": "STRING", "enum": []string{"note", "shopping", "todo"}},
+								"text":   map[string]any{"type": "STRING"},
+							},
+							"required": []string{"action"},
+						},
+					},
+					{
+						"name":        "stopwatch_control",
+						"description": "Секундомер: start — запустить/продолжить, pause — пауза, reset — сброс, status — текущее время.",
+						"parameters": map[string]any{
+							"type": "OBJECT",
+							"properties": map[string]any{
+								"action": map[string]any{"type": "STRING", "enum": []string{"start", "pause", "reset", "status"}},
+							},
+							"required": []string{"action"},
+						},
+					},
+					{
+						"name":        "get_weather",
+						"description": "Текущая погода в сохранённом городе (кратко) для вопросов «какая погода сейчас/сегодня/завтра». Для прогноза на неделю вызывай get_weather_week.",
+						"parameters": map[string]any{
+							"type": "OBJECT",
+							"properties": map[string]any{
+								"when": map[string]any{"type": "STRING", "enum": []string{"now", "today", "tomorrow"}, "description": "now — сейчас; today/tomorrow — прогноз"},
+							},
+						},
+					},
+					{
+						"name":        "get_weather_week",
+						"description": "Прогноз погоды на 7 дней из локального погодного сервиса (сохранённый город). Вызывай, когда просят погоду на неделю или по дням.",
+						"parameters":  map[string]any{"type": "OBJECT", "properties": map[string]any{}},
+					},
+				},
+			}},
+		},
+	}
+}
+
+func (g *geminiVoice) Exchange(ctx context.Context, wav []byte) ([]byte, error) {
+	return g.ExchangeWithTools(ctx, wav, nil)
+}
+
+func (g *geminiVoice) ExchangeWithTools(ctx context.Context, wav []byte, tool voiceToolFunc) ([]byte, error) {
+	if validWav(wav, true) != nil {
+		return nil, errWav
+	}
+	key, e := g.loadKey()
+	if e != nil {
+		return nil, errGeminiNotConfigured
+	}
+	pcm, rate, e := wavPCM16(wav)
+	if e != nil || rate != bridgeRate {
+		return nil, errWav
+	}
+	u, e := url.Parse(g.endpoint)
+	if e != nil {
+		return nil, errGeminiNotConfigured
+	}
+	q := u.Query()
+	q.Set("key", key)
+	u.RawQuery = q.Encode()
+	conn, _, e := websocket.Dial(ctx, u.String(), nil)
+	if e != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, errors.New("gemini websocket dial failed")
+	}
+	defer conn.CloseNow()
+	conn.SetReadLimit(32 << 20)
+
+	send := func(obj any) error {
+		b, e := json.Marshal(obj)
+		if e != nil {
+			return e
+		}
+		return conn.Write(ctx, websocket.MessageText, b)
+	}
+	if e = send(g.setupPayload()); e != nil {
+		return nil, errors.New("gemini setup failed")
+	}
+	if e = g.waitSetup(ctx, conn); e != nil {
+		return nil, e
+	}
+	const chunk = 32000
+	for off := 0; off < len(pcm); off += chunk {
+		end := off + chunk
+		if end > len(pcm) {
+			end = len(pcm)
+		}
+		if e = send(map[string]any{
+			"realtimeInput": map[string]any{
+				"audio": map[string]any{
+					"data":     base64.StdEncoding.EncodeToString(pcm[off:end]),
+					"mimeType": "audio/pcm;rate=16000",
+				},
+			},
+		}); e != nil {
+			return nil, errors.New("gemini audio send failed")
+		}
+	}
+	if e = send(map[string]any{"realtimeInput": map[string]any{"audioStreamEnd": true}}); e != nil {
+		return nil, errors.New("gemini stream end failed")
+	}
+
+	var out []byte
+	readCtx := ctx
+	var cancelRead context.CancelFunc
+	defer func() {
+		if cancelRead != nil {
+			cancelRead()
+		}
+	}()
+	afterTool := false
+	for {
+		typ, msg, e := conn.Read(readCtx)
+		if e != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			return nil, errors.New("gemini stream ended")
+		}
+		if typ != websocket.MessageText && typ != websocket.MessageBinary {
+			continue
+		}
+		var ev struct {
+			Error *struct {
+				Code    int    `json:"code"`
+				Status  string `json:"status"`
+				Message string `json:"message"`
+			} `json:"error"`
+			ServerContent *struct {
+				ModelTurn *struct {
+					Parts []struct {
+						InlineData *struct {
+							Data     string `json:"data"`
+							MimeType string `json:"mimeType"`
+						} `json:"inlineData"`
+					} `json:"parts"`
+				} `json:"modelTurn"`
+				TurnComplete bool `json:"turnComplete"`
+			} `json:"serverContent"`
+		}
+		if json.Unmarshal(msg, &ev) != nil {
+			continue
+		}
+		if ev.Error != nil {
+			log.Printf("gemini live error: code=%d status=%q", ev.Error.Code, sanitizeVoiceText(ev.Error.Status))
+			if ev.Error.Code == 401 || ev.Error.Code == 403 || strings.Contains(strings.ToLower(ev.Error.Message), "api key") {
+				return nil, errGeminiNotConfigured
+			}
+			return nil, errors.New("gemini live api error")
+		}
+		var tc struct {
+			ToolCall *struct {
+				FunctionCalls []struct {
+					ID   string         "json:\"id\""
+					Name string         "json:\"name\""
+					Args map[string]any "json:\"args\""
+				} "json:\"functionCalls\""
+			} "json:\"toolCall\""
+		}
+		if json.Unmarshal(msg, &tc) == nil && tc.ToolCall != nil && len(tc.ToolCall.FunctionCalls) > 0 {
+			responses := make([]map[string]any, 0, len(tc.ToolCall.FunctionCalls))
+			for _, call := range tc.ToolCall.FunctionCalls {
+				result := map[string]any{"ok": false, "error": "tools_unavailable"}
+				if tool != nil && call.Name != "" {
+					res, err := tool(ctx, call.Name, call.Args)
+					if err != nil {
+						result = map[string]any{"ok": false, "error": "tool_failed"}
+					} else if res != nil {
+						result = res
+					}
+				}
+				item := map[string]any{"name": call.Name, "response": result}
+				if call.ID != "" {
+					item["id"] = call.ID
+				}
+				responses = append(responses, item)
+			}
+			if e = send(map[string]any{"toolResponse": map[string]any{"functionResponses": responses}}); e != nil {
+				return nil, errors.New("gemini tool response failed")
+			}
+			afterTool = true
+			if cancelRead == nil {
+				readCtx, cancelRead = context.WithTimeout(ctx, 25*time.Second)
+			}
+			continue
+		}
+		if ev.ServerContent != nil {
+			if ev.ServerContent.ModelTurn != nil {
+				for _, part := range ev.ServerContent.ModelTurn.Parts {
+					if part.InlineData == nil || !strings.HasPrefix(part.InlineData.MimeType, "audio/") {
+						continue
+					}
+					b, e := base64.StdEncoding.DecodeString(part.InlineData.Data)
+					if e != nil {
+						return nil, errors.New("gemini invalid audio")
+					}
+					if len(out)+len(b) > maxReply {
+						return nil, errors.New("gemini response too large")
+					}
+					out = append(out, b...)
+				}
+			}
+			if ev.ServerContent.TurnComplete {
+				if len(out) == 0 {
+					if afterTool {
+						continue
+					}
+					return nil, errRealtimeNoAudio
+				}
+				reply := resamplePCM16(out, 24000, bridgeRate)
+				return encodePCMWAV(reply, bridgeRate), nil
+			}
+		}
+	}
+}
+
+func (g *geminiVoice) waitSetup(ctx context.Context, conn *websocket.Conn) error {
+	setupCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	for {
+		typ, msg, e := conn.Read(setupCtx)
+		if e != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return errors.New("gemini setup timeout or closed")
+		}
+		if typ != websocket.MessageText && typ != websocket.MessageBinary {
+			continue
+		}
+		var ev struct {
+			SetupComplete json.RawMessage `json:"setupComplete"`
+			Error         *struct {
+				Code   int    `json:"code"`
+				Status string `json:"status"`
+			} `json:"error"`
+		}
+		if json.Unmarshal(msg, &ev) != nil {
+			continue
+		}
+		if ev.Error != nil {
+			log.Printf("gemini setup error: code=%d status=%q", ev.Error.Code, sanitizeVoiceText(ev.Error.Status))
+			if ev.Error.Code == 401 || ev.Error.Code == 403 {
+				return errGeminiNotConfigured
+			}
+			return errors.New("gemini setup error")
+		}
+		if len(ev.SetupComplete) > 0 {
+			return nil
+		}
+	}
+}
+
+func sanitizeVoiceText(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return ' '
+		}
+		return r
+	}, s)
+	if len(s) > 120 {
+		s = s[:120]
+	}
+	return s
+}
+
+func writeGeminiKey(path, key string) error {
+	key = strings.TrimSpace(key)
+	if len(key) < 10 || len(key) > 500 || strings.ContainsAny(key, " \t\r\n") {
+		return errors.New("invalid gemini api key")
+	}
+	for _, r := range key {
+		if r < 0x21 || r > 0x7e {
+			return errors.New("invalid gemini api key")
+		}
+	}
+	dir := filepath.Dir(path)
+	if e := os.MkdirAll(dir, 0700); e != nil {
+		return e
+	}
+	f, e := os.CreateTemp(dir, ".gemini-key-")
+	if e != nil {
+		return e
+	}
+	defer os.Remove(f.Name())
+	defer f.Close()
+	if e = f.Chmod(0600); e != nil {
+		return e
+	}
+	if _, e = f.WriteString(key); e != nil {
+		return e
+	}
+	if e = f.Sync(); e != nil {
+		return e
+	}
+	if e = f.Close(); e != nil {
+		return e
+	}
+	return os.Rename(f.Name(), path)
+}
+
+func geminiStatus(g *geminiVoice, engine voiceEngine, ctx context.Context) map[string]any {
+	_, keyErr := g.loadKey()
+	return map[string]any{
+		"configured":   keyErr == nil,
+		"ready":        g.Ready(ctx),
+		"active":       voiceModeName(engine),
+		"model":        g.model,
+		"voice":        g.voice,
+		"key_file":     "state/secrets/gemini-api-key",
+		"local_speech": false,
+		"instructions": []string{
+			"Получить API-ключ в Google AI Studio (aistudio.google.com/apikey) под своим Google-аккаунтом",
+			"Вставить ключ в Web UI → Голос → Gemini Live → Сохранить ключ (или файл state/secrets/gemini-api-key, 0600)",
+			"Модель по умолчанию gemini-4-live; при необходимости YAGPT_GEMINI_MODEL и YAGPT_GEMINI_VOICE",
+			"Голос идёт со станции через Core напрямую в Gemini Live API; ПК не нужен",
+		},
+	}
+}
+
+func registerGeminiVoice(s *core, mux *http.ServeMux) {
+	mux.HandleFunc("GET /v1/voice/gemini/status", s.protected(func(w http.ResponseWriter, r *http.Request) {
+		g := newGeminiVoice()
+		respond(w, 200, geminiStatus(g, s.voice, r.Context()))
+	}))
+	mux.HandleFunc("PUT /v1/voice/gemini/key", s.protected(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			APIKey string `json:"api_key"`
+		}
+		if !decode(w, r, &body) {
+			return
+		}
+		if e := writeGeminiKey(newGeminiVoice().keyPath, body.APIKey); e != nil {
+			fail(w, 400, "invalid_api_key", "Invalid Gemini API key")
+			return
+		}
+		respond(w, 200, geminiStatus(newGeminiVoice(), s.voice, r.Context()))
+	}))
+	mux.HandleFunc("DELETE /v1/voice/gemini/key", s.protected(func(w http.ResponseWriter, r *http.Request) {
+		if e := os.Remove(newGeminiVoice().keyPath); e != nil && !os.IsNotExist(e) {
+			fail(w, 500, "key_remove_failed", "Cannot remove Gemini API key")
+			return
+		}
+		respond(w, 200, geminiStatus(newGeminiVoice(), s.voice, r.Context()))
+	}))
+}

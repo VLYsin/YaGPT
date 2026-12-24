@@ -1,0 +1,40 @@
+services:
+  core:
+    build: .
+    image: ya-chatgpt-core:0.22.0
+    container_name: ya-chatgpt-core
+    ports:
+      - "127.0.0.1:18780:8080"
+      # Адрес станционного HTTPS-порта задайте в .env: YAGPT_DEVICE_LISTEN=<IP сервера в LAN>
+      - "${YAGPT_DEVICE_LISTEN:-127.0.0.1}:18781:8443"
+      - "127.0.0.1:1455:1455"
+    volumes:
+      - ./state:/state
+      - /run/user/1000/pulse/native:/run/pulse/native
+      - ${HOME}/.config/pulse/cookie:/run/pulse-cookie:ro
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777
+    mem_limit: 128m
+    memswap_limit: 128m
+    cpus: 1.0
+    environment:
+      GOMEMLIMIT: 48MiB
+      GOMAXPROCS: "1"
+      YAGPT_CONTAINER_CALLBACK: "1"
+      YAGPT_VOICE_BRIDGE: "1"
+      YAGPT_WAKE_ASR_URL: "http://172.17.0.1:18782/recognize"
+      PULSE_SERVER: "unix:/run/pulse/native"
+      PULSE_COOKIE: "/run/pulse-cookie"
+    pids_limit: 32
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: {max-size: "2m", max-file: "2"}
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/ya-chatgpt-core", "healthcheck"]
+      interval: 15s
+      timeout: 3s
+      retries: 3

@@ -1,0 +1,28 @@
+#!/bin/sh
+# Local Spotify Connect candidate: no host dependency, no automatic launch.
+set -eu
+BASE=/data/opt/spotify-direct
+ARCHIVE=$BASE/spotifyd.tgz
+umask 077
+case "${1:-status}" in
+  status)
+    if [ -f "$ARCHIVE" ]; then
+      echo "Spotifyd ARMv7 staged; not automatically started"
+    else
+      echo "Spotifyd not installed"; exit 1
+    fi
+    if pidof spotifyd >/dev/null 2>&1; then echo running; else echo stopped; fi
+    exit 0 ;;
+  check) ;;
+  *) echo "Usage: $0 status|check (activation deliberately not installed)" >&2; exit 2 ;;
+esac
+test -r "$ARCHIVE"
+test "$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)" -ge 50000
+printf '%s  %s\n' 41167ae32eaa511b475ad63c7733f91f5d8ee50290c653964d03bd1b6aa15a48 "$ARCHIVE" | sha256sum -c
+TMP=$(mktemp -d /tmp/yagpt-spotifyd.XXXXXX)
+trap 'rm -f "$TMP/spotifyd"; rmdir "$TMP"' EXIT
+gzip -dc "$ARCHIVE" | tar xf - -C "$TMP"
+printf '%s  %s\n' fc8952b57661b1f593fca95071f1b14c61068347cb2a33ea9e103a6c2861d635 "$TMP/spotifyd" | sha256sum -c
+chmod 700 "$TMP/spotifyd"
+"$TMP/spotifyd" --version
+"$TMP/spotifyd" --help | grep -E 'possible values: alsa, pipe, subprocess'

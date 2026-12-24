@@ -1,0 +1,135 @@
+# YaGPT Core (server)
+
+**Language:** [English](#english) · [Русский](#russian)
+
+**Navigation:** [Root README](../README.md) · [Client (station) README](../client/README.md) · [Documentation](docs/)
+
+<a id="english"></a>
+## English
+
+YaGPT Core is the server side of the local voice assistant: HTTP API, Web UI, voice providers, alarms and timers, notes, weather, radio, Home Assistant integration and the station HTTPS API.
+
+### Contents
+
+- [Requirements and build](#requirements-and-build)
+- [Run with Docker](#run-with-docker)
+- [Ports](#ports)
+- [Data and secrets](#data-and-secrets)
+- [Documentation](#documentation)
+- [Русская версия](#russian)
+
+<a id="requirements-and-build"></a>
+### Requirements and build
+
+- Go 1.26
+- Docker / Docker Compose for the container image
+
+```sh
+cd core
+go test ./...
+go build ./...
+```
+
+Main commands: `make test`, `make build`, `make up`, `make down`, `make logs`, `make status`.
+
+<a id="run-with-docker"></a>
+### Run with Docker
+
+```sh
+cd core
+# Set the LAN address for the station HTTPS port, e.g. in .env:
+# YAGPT_DEVICE_LISTEN=192.0.2.10
+docker compose up -d --build
+docker compose ps
+```
+
+<a id="ports"></a>
+### Ports
+
+- `127.0.0.1:18780` — admin HTTP (Web UI `/ui/`, Swagger `/swagger/`, OpenAPI `/openapi.json`), loopback only.
+- `18781` — station HTTPS (device) port, bound to `YAGPT_DEVICE_LISTEN`.
+- `127.0.0.1:1455` — ChatGPT OAuth callback.
+
+<a id="data-and-secrets"></a>
+### Data and secrets
+
+Runtime data lives in `state/` and is never committed: API and device tokens, provider keys (`state/secrets/*`), OAuth sessions, certificates, alarms, notes, registry, weather and radio settings.
+
+<a id="documentation"></a>
+### Documentation
+
+Detailed notes are in [docs/](docs/): Gemini Live, weather, radio, Home Assistant, alarms, wake server, station protocol, provisioning and others.
+
+### Links
+
+- [Root README](../README.md)
+- [Client README](../client/README.md)
+- [Back to top](#yagpt-core-server)
+
+---
+
+<a id="russian"></a>
+## Русский
+
+YaGPT Core — серверная часть локального голосового ассистента: HTTP API, Web UI, голосовые провайдеры, будильники и таймеры, заметки, погода, радио, интеграция Home Assistant и HTTPS-API станции.
+
+**Язык:** [English](#english) · [Русский](#russian)
+
+**Навигация:** [Корневой README](../README.md) · [README клиента](../client/README.md) · [Документация](docs/)
+
+### Содержание
+
+- [Требования и сборка](#требования-и-сборка)
+- [Запуск через Docker](#запуск-через-docker)
+- [Порты](#порты)
+- [Данные и секреты](#данные-и-секреты)
+- [Документация](#документация-1)
+- [English version](#english)
+
+<a id="требования-и-сборка"></a>
+### Требования и сборка
+
+- Go 1.26
+- Docker / Docker Compose для контейнерной сборки
+
+```sh
+cd core
+go test ./...
+go build ./...
+```
+
+Основные команды: `make test`, `make build`, `make up`, `make down`, `make logs`, `make status`.
+
+<a id="запуск-через-docker"></a>
+### Запуск через Docker
+
+```sh
+cd core
+# Задайте LAN-адрес для HTTPS-порта станции, например в .env:
+# YAGPT_DEVICE_LISTEN=192.0.2.10
+docker compose up -d --build
+docker compose ps
+```
+
+<a id="порты"></a>
+### Порты
+
+- `127.0.0.1:18780` — административный HTTP (Web UI `/ui/`, Swagger `/swagger/`, OpenAPI `/openapi.json`), только loopback.
+- `18781` — HTTPS-порт станции (устройства), привязан к `YAGPT_DEVICE_LISTEN`.
+- `127.0.0.1:1455` — callback OAuth ChatGPT.
+
+<a id="данные-и-секреты"></a>
+### Данные и секреты
+
+Рабочие данные лежат в `state/` и не коммитятся: токены API и устройств, ключи провайдеров (`state/secrets/*`), OAuth-сессии, сертификаты, будильники, заметки, реестр, настройки погоды и радио.
+
+<a id="документация-1"></a>
+### Документация
+
+Подробные заметки — в [docs/](docs/): Gemini Live, погода, радио, Home Assistant, будильники, wake-сервер, протокол станции, подготовка устройств и другое.
+
+### Ссылки
+
+- [Корневой README](../README.md)
+- [README клиента](../client/README.md)
+- [Наверх](#yagpt-core-server)

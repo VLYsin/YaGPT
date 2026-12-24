@@ -1,0 +1,8 @@
+[
+  {
+    "id": "deepseek-example",
+    "base_url": "https://api.deepseek.com/v1",
+    "key_file": "/state/secrets/deepseek.key",
+    "models": ["REPLACE_WITH_EXACT_MODEL_ID"]
+  }
+]

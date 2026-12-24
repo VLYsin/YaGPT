@@ -1,0 +1,11 @@
+#!/bin/sh
+# YaGPT Core station sidecar. Never modifies or stops Quasar.
+CONTROL=/data/opt/etc/yagpt-client/control
+[ -x "$CONTROL" ] || exit 0
+case "${1:-start}" in
+ start) "$CONTROL" start >/tmp/yagpt-boot.log 2>&1 || true ;;
+ stop) "$CONTROL" stop >/tmp/yagpt-boot.log 2>&1 || true ;;
+ restart) "$CONTROL" restart >/tmp/yagpt-boot.log 2>&1 || true ;;
+ *) exit 0;;
+esac
+exit 0

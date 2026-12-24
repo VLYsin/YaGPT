@@ -1,0 +1,164 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"strings"
+	"time"
+)
+
+var wakeASRURL = envOr("YAGPT_WAKE_ASR_URL", "http://wake-asr:18782/recognize")
+
+// speechCheck returns the Whisper transcript for a short follow-up utterance so
+// the station can ignore background music/noise before sending it to Gemini.
+func (d *deviceGateway) speechCheck(w http.ResponseWriter, r *http.Request) {
+	audio, e := readSized(r.Body, r.ContentLength, 400<<10)
+	if e != nil || validWav(audio, true) != nil {
+		fail(w, 400, "invalid_audio", "Expected mono PCM16 16 kHz WAV")
+		return
+	}
+	target := strings.Replace(wakeASRURL, "/recognize", "/transcribe", 1)
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	req, e := http.NewRequestWithContext(ctx, "POST", target, bytes.NewReader(audio))
+	if e != nil {
+		fail(w, 503, "wake_asr_unavailable", "Speech recognizer unavailable")
+		return
+	}
+	req.Header.Set("Content-Type", "audio/wav")
+	resp, e := http.DefaultClient.Do(req)
+	if e != nil {
+		fail(w, 503, "wake_asr_unavailable", "Speech recognizer unavailable")
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		fail(w, 502, "wake_asr_failed", "Speech recognizer failed")
+		return
+	}
+	b, e := readLimited(resp.Body, 4096)
+	if e != nil {
+		fail(w, 502, "wake_asr_failed", "Speech recognizer failed")
+		return
+	}
+	var out struct {
+		Text string `json:"text"`
+	}
+	if json.Unmarshal(b, &out) != nil {
+		fail(w, 502, "wake_asr_failed", "Speech recognizer failed")
+		return
+	}
+	text := strings.TrimSpace(out.Text)
+	if len(text) > 300 {
+		text = text[:300]
+	}
+	respond(w, 200, map[string]any{"text": text})
+}
+
+func wakeKindForText(text string) string {
+	parts := strings.Fields(strings.ToLower(strings.TrimSpace(text)))
+	if len(parts) == 0 || len(parts) > 9 {
+		return ""
+	}
+	// Only a clean wake phrase counts: repeated identical words are tolerated,
+	// but mixed grammar output (e.g. "pause stop gemini resume") is rejected to
+	// avoid replying to background speech.
+	allIn := func(allowed ...string) bool {
+		for _, p := range parts {
+			ok := false
+			for _, a := range allowed {
+				if p == a {
+					ok = true
+					break
+				}
+			}
+			if !ok {
+				return false
+			}
+		}
+		return true
+	}
+	// Wake word at the very start of the utterance is valid even if Vosk
+	// emits trailing grammar fragments for the rest of the question.
+	if parts[0] == "джемини" || parts[0] == "джимини" || parts[0] == "жимини" || parts[0] == "жемини" || parts[0] == "гемини" || parts[0] == "gemini" {
+		return "gemini"
+	}
+	if parts[0] == "джи" && len(parts) >= 2 && parts[1] == "пи" || parts[0] == "джипити" || parts[0] == "gpt" {
+		return "gpt"
+	}
+	if allIn("джемини", "джимини", "жимини", "жемини", "гемини", "gemini") {
+		return "gemini"
+	}
+	if allIn("джи", "пи", "ти") && len(parts)%3 == 0 {
+		ok := true
+		for i := 0; i < len(parts); i += 3 {
+			if parts[i] != "джи" || parts[i+1] != "пи" || parts[i+2] != "ти" {
+				ok = false
+				break
+			}
+		}
+		if ok {
+			return "gpt"
+		}
+	}
+	if allIn("джипити", "gpt") || strings.Join(parts, " ") == "джи пи" {
+		return "gpt"
+	}
+	if allIn("стоп", "отмена", "stop", "cancel") {
+		return "stop"
+	}
+	if allIn("пауза", "pause") {
+		return "snooze"
+	}
+	if allIn("продолжи", "продолжить", "continue", "resume") {
+		return "resume"
+	}
+	return ""
+}
+
+// wakeCheck relays one short VAD-trimmed utterance from the station to the
+// local Vosk keyword recognizer. Audio stays on the home server.
+func (d *deviceGateway) wakeCheck(w http.ResponseWriter, r *http.Request) {
+	audio, e := readSized(r.Body, r.ContentLength, 400<<10)
+	if e != nil || validWav(audio, true) != nil {
+		fail(w, 400, "invalid_audio", "Expected mono PCM16 16 kHz WAV")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+	defer cancel()
+	req, e := http.NewRequestWithContext(ctx, "POST", wakeASRURL, bytes.NewReader(audio))
+	if e != nil {
+		fail(w, 503, "wake_asr_unavailable", "Wake recognizer unavailable")
+		return
+	}
+	req.Header.Set("Content-Type", "audio/wav")
+	resp, e := http.DefaultClient.Do(req)
+	if e != nil {
+		fail(w, 503, "wake_asr_unavailable", "Wake recognizer unavailable")
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		fail(w, 502, "wake_asr_failed", "Wake recognizer failed")
+		return
+	}
+	b, e := readLimited(resp.Body, 4096)
+	if e != nil {
+		fail(w, 502, "wake_asr_failed", "Wake recognizer failed")
+		return
+	}
+	var out struct {
+		Text string `json:"text"`
+	}
+	if json.Unmarshal(b, &out) != nil {
+		fail(w, 502, "wake_asr_failed", "Wake recognizer failed")
+		return
+	}
+	text := strings.TrimSpace(out.Text)
+	if len(text) > 200 {
+		text = text[:200]
+	}
+	respond(w, 200, map[string]any{"text": text, "kind": wakeKindForText(text)})
+}
