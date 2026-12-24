@@ -204,6 +204,7 @@ More: [client/README.md](client/README.md).
 - Wake/speech: Vosk + Whisper verification, `/device/v1/wake-check` and `/device/v1/speech-check` filter background music before follow-ups.
 - Protocol and security: authenticated HTTPS device API, jobs/long polling, streaming turn, dialog sessions, localhost-only admin API, security headers/CSP, login rate limit, gzip static cache, 128 MiB memory limit.
 - ChatGPT subscription OAuth (PKCE, `/v1/models`, `/v1/responses`) and adaptive Web UI with model/quota controls.
+- Component settings API/UI (`/v1/components`): AirPlay, bt-proxy, ESPHome, Sendspin and wake engine (server Vosk or local TFLite), with ESPHome API key and Sendspin PSK stored in `state/secrets/`.
 
 **Client (station)**
 - Station daemon: HTTPS core connection, VAD capture, bounded dialog with follow-up, retries, per-turn timeout and background gate.
@@ -232,6 +233,7 @@ More: [client/README.md](client/README.md).
 
 - **AirPlay 2 receiver** (`cmd/station-airplay`, `client/scripts/build-airplay.sh`): standalone for YaGPT/Quasar-disabled setups. quasar-bridge v0.6.0+ already embeds the same receiver with Alice voice commands — do not run both (same TCP 7000 / UDP 319/320 ports). The command detects a running `quasar-bridge`/`station-airplay` and refuses to start. Details: [client/docs/airplay.md](client/docs/airplay.md).
 - **bt-proxy** (`client/btproxy/`): makes MPRIS players look like connected Bluetooth phones to stock Alice/maind via a private D-Bus bus and virtual BlueZ devices. Install: `./install.sh --yes` on the station, reboot; rollback: `./uninstall.sh --yes`. Details: [client/docs/bt-proxy.md](client/docs/bt-proxy.md).
+- **Local TFLite wake word**: `core/scripts/wake-tflite.py` (numpy + ai-edge-litert) runs a standard-op TFLite streaming spotter locally; choose it in «Компоненты станции → Wake-слово» and set `YAGPT_WAKE_TFLITE_URL`. See [core/docs/wake-tflite.md](core/docs/wake-tflite.md).
 - **Home Assistant ESPHome / Music Assistant** (`internal/esphomeapi`, `internal/esphomevoice`, `internal/sendspin`, `cmd/station-esphome`): Go foundations for an ESPHome voice satellite (phase 2: plaintext/Noise, audio bridge) and Music Assistant Sendspin player (phase 1 primitives; phase 3 transport/playback next). Details, roadmap and limits: [client/docs/pulsar.md](client/docs/pulsar.md).
 
 ### Related projects and no duplication
@@ -474,6 +476,7 @@ Docker-образ на Alpine, два слушателя: администрат
 - Wake и проверка речи: Vosk + проверка Whisper, `/device/v1/wake-check` и `/device/v1/speech-check` отсекают фоновую музыку перед follow-up.
 - Протокол и безопасность: аутентифицированный HTTPS-API устройства, очередь заданий/long polling, потоковый ход, диалоговые сессии, админ-API только localhost, security-заголовки/CSP, лимит входа, gzip-кэш статики, лимит памяти 128 МиБ.
 - OAuth-подписка ChatGPT (PKCE, `/v1/models`, `/v1/responses`) и адаптивный Web UI с выбором моделей и проверкой квот.
+- Настройки компонентов API/UI (`/v1/components`): AirPlay, bt-proxy, ESPHome, Sendspin и wake-движок (серверный Vosk или локальный TFLite); ключ ESPHome API и PSK Sendspin хранятся в `state/secrets/`.
 
 **Клиент (станция)**
 - Демон станции: подключение к ядру по HTTPS, VAD-захват, ограниченный диалог с follow-up, повторы, таймаут хода и фильтр фона.
@@ -502,6 +505,7 @@ Docker-образ на Alpine, два слушателя: администрат
 
 - **Приёмник AirPlay 2** (`cmd/station-airplay`, `client/scripts/build-airplay.sh`): для автономного YaGPT/отключённого Quasar. В quasar-bridge v0.6.0+ уже встроен тот же приёмник с голосовыми командами Алисы — не запускайте оба (те же порты TCP 7000 / UDP 319/320). Команда обнаруживает работающий `quasar-bridge`/`station-airplay` и отказывается стартовать. Подробности: [client/docs/airplay.md](client/docs/airplay.md).
 - **bt-proxy** (`client/btproxy/`): показывает MPRIS-плееры как подключённые Bluetooth-телефоны штатной Алисе/maind через приватную шину D-Bus и виртуальные устройства BlueZ. Установка: `./install.sh --yes` на станции и перезагрузка; откат: `./uninstall.sh --yes`. Подробности: [client/docs/bt-proxy.md](client/docs/bt-proxy.md).
+- **Локальный TFLite wake-word**: `core/scripts/wake-tflite.py` (numpy + ai-edge-litert) запускает стандартный потоковый TFLite-споттер локально; выберите его в «Компоненты станции → Wake-слово» и задайте `YAGPT_WAKE_TFLITE_URL`. См. [core/docs/wake-tflite.md](core/docs/wake-tflite.md).
 - **Home Assistant ESPHome / Music Assistant** (`internal/esphomeapi`, `internal/esphomevoice`, `internal/sendspin`, `cmd/station-esphome`): Go-основы для ESPHome-спутника (фаза 2: plaintext/Noise, аудиомост) и Sendspin-плеера Music Assistant (фаза 1 — примитивы; фаза 3 — транспорт/воспроизведение). Подробности, план и ограничения: [client/docs/pulsar.md](client/docs/pulsar.md).
 
 ### Смежные проекты и отсутствие дублирования
