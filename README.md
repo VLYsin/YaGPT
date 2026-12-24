@@ -7,6 +7,30 @@
 
 YaGPT is a local voice-assistant platform made of two parts: a server **Core** and a station **Client** (Yandex Station Mini 2, ARM64 Linux).
 
+### About the product
+
+**YaGPT** turns a Yandex Station Mini 2 speaker into a private, self-hosted voice assistant: the station handles audio, display and buttons, while the Go core runs on your own server or home PC and talks to the station over HTTPS.
+
+**Who it is for**
+
+- people who want a voice assistant without cloud-ecosystem lock-in and without Yandex Quasar services;
+- home-server owners who already use Docker, Home Assistant and local automation;
+- families that need simple everyday voice control: alarms, timers, reminders, notes, weather, radio and smart-home devices.
+
+**What it solves**
+
+- **Own core instead of a cloud assistant**: voice dialogue through official APIs (Gemini Live, ChatGPT Voice) or a local mock, with selectable models and quota checks.
+- **Control and privacy**: the station talks to the core over HTTPS with its own certificate and device token; the admin UI/API listens only on localhost; keys, state and logs stay local.
+- **Everyday scenarios**: alarms and timers with voice stop/snooze, reminders, notes, current and weekly weather (Open-Meteo / Meteosource), internet radio, Home Assistant control, music playback.
+- **Embedded-hardware friendly**: ARM64 client, clock display with LISTENING/THINKING/SPEAKING indication, splash screen, physical buttons and volume control, server-side wake-word detection.
+- **Open and reproducible**: MIT license, Go + Docker, documented API (OpenAPI/Swagger) and tests for core and client.
+
+**How it works**
+
+1. The client on the station captures audio, runs VAD and sends short speech fragments to the core.
+2. The core recognises and routes the request (voice provider, alarm, note, weather, radio, Home Assistant), runs tools and returns audio or a command.
+3. The client plays the answer, shows the phase on the clock display and reacts to buttons.
+
 ### Navigation
 
 | Block | Description | README |
@@ -15,6 +39,7 @@ YaGPT is a local voice-assistant platform made of two parts: a server **Core** a
 | [Client (station)](#client-station) | Station daemon, clock display, buttons, wake router, station scripts | [client/README.md](client/README.md) |
 | Documentation | Detailed technical notes for the core and the station | [core/docs/](core/docs/) |
 
+- [About the product](#about-the-product)
 - [Repository structure](#repository-structure)
 - [Core (server)](#core-server)
 - [Client (station)](#client-station)
@@ -117,6 +142,30 @@ YaGPT — локальная платформа голосового ассис�
 
 **Язык:** [English](#english) · [Русский](#russian)
 
+### О продукте
+
+**YaGPT** превращает колонку Станция Мини 2 в приватного голосового ассистента, работающего на вашем оборудовании: колонка отвечает за звук, дисплей и кнопки, а ядро на Go работает на вашем сервере или домашнем ПК и общается со станцией по HTTPS.
+
+**Для кого**
+
+- для тех, кому нужен голосовой ассистент без привязки к облачной экосистеме и без сервисов Яндекс Quasar;
+- для владельцев домашних серверов, которые уже используют Docker, Home Assistant и локальную автоматизацию;
+- для семьи, которой нужно простое голосовое управление: будильники, таймеры, напоминания, заметки, погода, радио и умный дом.
+
+**Какие задачи решает**
+
+- **Своё ядро вместо облачного ассистента**: голосовой диалог через официальные API (Gemini Live, ChatGPT Voice) или локальный mock, с выбором моделей и проверкой квот.
+- **Контроль и приватность**: станция общается с ядром по HTTPS с отдельным сертификатом и токеном устройства; административный UI/API слушает только localhost; ключи, состояние и логи остаются локально.
+- **Повседневные сценарии**: будильники и таймеры с голосовыми «стоп» и «пауза», напоминания, заметки, погода на сегодня и неделю (Open-Meteo / Meteosource), интернет-радио, управление Home Assistant, воспроизведение музыки.
+- **Работа на встраиваемом железе**: ARM64-клиент, дисплей часов с индикацией LISTENING/THINKING/SPEAKING, splash-экран, физические кнопки и регулировка громкости, серверное распознавание wake-слов.
+- **Открытость и воспроизводимость**: лицензия MIT, Go + Docker, документированный API (OpenAPI/Swagger) и тесты для ядра и клиента.
+
+**Как это работает**
+
+1. Клиент на станции захватывает звук, применяет VAD и отправляет короткие речевые фрагменты в ядро.
+2. Ядро распознаёт запрос и выбирает действие (голосовой провайдер, будильник, заметка, погода, радио, Home Assistant), выполняет инструмент и возвращает аудио или команду.
+3. Клиент воспроизводит ответ, показывает фазу на дисплее часов и реагирует на кнопки.
+
 ### Навигация
 
 | Блок | Описание | README |
@@ -125,6 +174,7 @@ YaGPT — локальная платформа голосового ассис�
 | [Клиент (станция)](#клиент-станция) | Демон станции, дисплей часов, кнопки, wake-роутер, скрипты станции | [client/README.md](client/README.md) |
 | Документация | Подробные технические заметки по ядру и станции | [core/docs/](core/docs/) |
 
+- [О продукте](#о-продукте)
 - [Структура репозитория](#структура-репозитория)
 - [Ядро (сервер)](#ядро-сервер)
 - [Клиент (станция)](#клиент-станция)
