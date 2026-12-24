@@ -63,6 +63,7 @@ YaGPT is a local voice-assistant platform made of two parts: a server **Core** a
 - [Core (server)](#core-server)
 - [Client (station)](#client-station)
 - [Donations](#donations)
+- [Updates](#updates)
 - [Security](#security)
 - [License](#license)
 - [Русская версия](#russian)
@@ -143,6 +144,28 @@ YaGPT is free and open-source (MIT). Donations are voluntary and help cover deve
 
 - Crypto via **xRocket Pay**: open-amount invoice, minimum **1 USDT**, no expiry — <https://t.me/xrocket?start=inv_Rn6wyWlTQZn4oxO>
 - Details and notes: [DONATE.md](DONATE.md)
+
+### Updates
+
+#### Server (Core)
+
+- **Voice providers**: server-side Gemini Live API (WebSocket, model selection, quota check), ChatGPT Voice through the official Realtime API or the browser bridge; mock provider works offline; local Whisper/Piper/TTS were removed to keep the core lightweight (~48 MB Docker image).
+- **Voice scenarios and tools**: alarms, timers, reminders, notes, stopwatch, current and weekly weather (Open-Meteo, optional Meteosource key), radio catalog, music control (play, pause, next, previous, like, volume), SoundCloud via the official API, Home Assistant control for lights, switches and TVs/media players.
+- **Wake and speech checks**: server-side Vosk recognition with Whisper verification, device wake check, speech check that filters background music and ASR hallucinations before a follow-up question reaches the voice provider.
+- **Station protocol**: authenticated HTTPS device API with its own certificate and token, jobs queue and long polling, streaming voice turn, bounded dialog sessions, media EOF receipts.
+- **Web UI**: redesigned responsive interface, separate login page by token, grouped navigation, voice/provider status, model selection, token/quota check, Home Assistant and Spotify instructions, Swagger/OpenAPI.
+- **Security and resources**: admin API on localhost only, security headers, strict CSP for the UI, login rate limit, gzip with conditional caching for static assets, 128 MiB memory limit and read-only container.
+- **Operations**: Docker Compose deployment, doctor, backup and provisioning tools, detailed documentation in `core/docs/`.
+
+#### Client (station)
+
+- **Station daemon**: HTTPS connection to the core, VAD-based audio capture, pre-roll, bounded explicit dialog with follow-up listening, retries, per-turn timeout and background gate.
+- **Clock display**: clock faces, LISTENING/THINKING/SPEAKING indication, splash sequence, volume glyphs, brightness control and `--no-ring` mode for models without the light ring.
+- **Audio focus and volume**: separate volume categories (music, alarm, speech, timer), queue priorities (alarm > voice > music), voice replies preempt only our own music, monotonic alarm ramp, physical buttons and volume control.
+- **Alarms, timers and reminders**: local scheduler, repeat modes, snooze/stop, distinct alarm and timer tones.
+- **Media and radio**: GStreamer playback, approved radio catalog, SoundCloud streams, media queue, playback receipts, Spotifyd launched on demand and stopped by idle timeout.
+- **Wake subsystem**: PDM capture, dual-KWS router for Gemini/GPT phrases, wake display phases, wake diagnostics.
+- **Updates and diagnostics**: read-only doctor checks, Ed25519-signed update verification/apply/rollback with SHA-256, local metrics and telemetry.
 
 ### Security
 
@@ -227,6 +250,7 @@ YaGPT — локальная платформа голосового ассис�
 - [Ядро (сервер)](#ядро-сервер)
 - [Клиент (станция)](#клиент-станция)
 - [Донаты](#донаты)
+- [Обновления](#обновления)
 - [Безопасность](#безопасность)
 - [Лицензия](#лицензия)
 - [English version](#english)
@@ -307,6 +331,28 @@ YaGPT — бесплатное открытое ПО (MIT). Донаты доб�
 
 - Криптовалюта через **xRocket Pay**: инвойс с открытой суммой, минимум **1 USDT**, бессрочный — <https://t.me/xrocket?start=inv_Rn6wyWlTQZn4oxO>
 - Подробности и примечания: [DONATE.md](DONATE.md)
+
+### Обновления
+
+#### Сервер (ядро)
+
+- **Голосовые провайдеры**: серверный Gemini Live API (WebSocket, выбор модели, проверка квот), ChatGPT Voice через официальный Realtime API или браузерный мост; mock-провайдер работает без сети; локальные Whisper/Piper/TTS удалены — ядро стало лёгким (~48 МБ Docker-образ).
+- **Голосовые сценарии и инструменты**: будильники, таймеры, напоминания, заметки, секундомер, погода на сегодня и неделю (Open-Meteo, опциональный ключ Meteosource), каталог радио, управление музыкой (воспроизведение, пауза, следующий/предыдущий, лайк, громкость), SoundCloud через официальный API, управление Home Assistant: свет, розетки, телевизоры и медиаплееры.
+- **Wake и проверка речи**: серверное распознавание Vosk с проверкой Whisper, wake-check устройства, speech-check с отсечением фоновой музыки и галлюцинаций ASR до отправки follow-up вопроса голосовому провайдеру.
+- **Протокол станции**: аутентифицированный HTTPS-API устройства с отдельным сертификатом и токеном, очередь заданий и long polling, потоковый голосовой ход, ограниченные диалоговые сессии, подтверждения завершения медиа (EOF receipts).
+- **Web UI**: обновлённый адаптивный интерфейс, отдельная страница входа по токену, сгруппированная навигация, статус голоса и провайдеров, выбор моделей, проверка токенов и квот, инструкции Home Assistant и Spotify, Swagger/OpenAPI.
+- **Безопасность и ресурсы**: админ-API только на localhost, security-заголовки, строгий CSP для UI, лимит попыток входа, gzip и условное кэширование статики, лимит памяти 128 МиБ и контейнер только для чтения.
+- **Эксплуатация**: развёртывание через Docker Compose, утилиты doctor, backup и provision, подробная документация в `core/docs/`.
+
+#### Клиент (станция)
+
+- **Демон станции**: подключение к ядру по HTTPS, захват звука с VAD, предварительный буфер (pre-roll), ограниченный явный диалог с повторным прослушиванием, повторы, таймаут хода и фильтр фонового шума.
+- **Дисплей часов**: циферблат, индикация LISTENING/THINKING/SPEAKING, splash-последовательность, отображение громкости, регулировка яркости и режим `--no-ring` для моделей без кольца подсветки.
+- **Аудиофокус и громкость**: отдельные категории громкости (музыка, будильник, речь, таймер), приоритеты очереди (будильник > голос > музыка), голосовой ответ вытесняет только наш плеер, плавный набор громкости будильника, физические кнопки и управление громкостью.
+- **Будильники, таймеры и напоминания**: локальный планировщик, повторы, пауза/стоп, разные сигналы для будильника и таймера.
+- **Медиа и радио**: воспроизведение через GStreamer, разрешённый каталог радио, потоки SoundCloud, очередь медиа, подтверждения воспроизведения, запуск Spotifyd по требованию и остановка по простою.
+- **Wake-подсистема**: PDM-захват, dual-KWS роутер для фраз Gemini/GPT, фазы индикации wake, диагностика wake.
+- **Обновления и диагностика**: read-only проверки doctor, проверка/установка/откат обновлений с подписью Ed25519 и SHA-256, локальные метрики и телеметрия.
 
 ### Безопасность
 
