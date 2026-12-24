@@ -38,7 +38,7 @@ Two protocols are central:
 - `client/cmd/station-esphome` now supports plaintext and Noise (`-api-key`), audio commands and manual trigger (SIGUSR1 or `-trigger-stdin`);
 - tests: Noise handshake, encrypted messages, wrong-key rejection, satellite pipeline with fake audio and a TCP API client.
 
-**Phase 3 — Sendspin transport and player (next):** WebSocket transport, Noise `KKpsk2` handshake (Sentinel/pairing PSK), encrypted binary transport, clock filter, `server/activate` and `player@v1` state, stream lifecycle, PCM/FLAC decoding and output through the station player.
+**Phase 3 — Sendspin transport and player (done for PCM):** WebSocket transport, Noise `KKpsk2` handshake (Sentinel/pairing PSK via flynn/noise), encrypted JSON/binary transport with fragmentation reassembly, `server/hello`/`client/hello` player@v1 negotiation, `server/activate`, `client/state`, time sync offset estimation, `stream/start`/`clear`/`end`, PCM s16le 44.1/48 kHz audio reception; `cmd/station-sendspin` writes PCM to stdout or a file. FLAC/Opus decoding and a Sendspin server are not implemented yet.
 
 **Phase 4 — integration and hardware tests:** mDNS discovery, Music Assistant pairing UI, local wake-word trigger for the ESPHome satellite, coexistence with AirPlay/bt-proxy, real Station Mini 2 tests.
 
@@ -47,7 +47,7 @@ Two protocols are central:
 - ESPHome API server implements plaintext and Noise encryption for the voice-assistant subset; it was tested with our own Noise client (equivalent to aioesphomeapi flow), not yet with a real Home Assistant instance.
 - `station-esphome` streams microphone PCM and plays TTS PCM through arecord/aplay commands by default; actual ALSA device names on Mini 2 and the exact HA TTS audio format need hardware validation.
 - Manual trigger only (SIGUSR1 / stdin); local wake-word integration with the YaGPT station client is phase 4.
-- Sendspin transport (WebSocket/Noise/clock sync/playback) is still phase 3; only wire primitives exist.
+- Sendspin transport/player phase 3 works for PCM s16le 44.1/48 kHz and is tested against a local mock server; FLAC/Opus decoding, a real Music Assistant instance and local station playback are still pending.
 - Nothing was installed or run on the station; all code was built and unit-tested locally (`go test ./...`, ARM64 `CGO_ENABLED=0` builds).
 
 <a id="russian"></a>
@@ -86,7 +86,7 @@ Two protocols are central:
 - `client/cmd/station-esphome` теперь поддерживает plaintext и Noise (`-api-key`), аудиокоманды и ручной триггер (SIGUSR1 или `-trigger-stdin`);
 - тесты: Noise-рукопожатие, шифрованные сообщения, отказ при неверном ключе, конвейер спутника с фейковым аудио и TCP-клиентом.
 
-**Фаза 3 — транспорт и плеер Sendspin (следующая):** WebSocket-транспорт, Noise `KKpsk2` (Sentinel/парный PSK), шифрованный бинарный транспорт, фильтр часов, `server/activate` и состояние `player@v1`, жизненный цикл потока, декодирование PCM/FLAC и вывод через плеер станции.
+**Фаза 3 — транспорт и плеер Sendspin (сделано для PCM):** WebSocket-транспорт, Noise `KKpsk2` (Sentinel/парный PSK через flynn/noise), шифрованный JSON/бинарный транспорт со сборкой фрагментов, `server/hello`/`client/hello` (player@v1), `server/activate`, `client/state`, оценка смещения часов, `stream/start`/`clear`/`end`, приём PCM s16le 44,1/48 кГц; `cmd/station-sendspin` пишет PCM в stdout или файл. Декодирование FLAC/Opus и Sendspin-сервер пока не реализованы.
 
 **Фаза 4 — интеграция и проверка на железе:** mDNS-обнаружение, UI сопряжения Music Assistant, локальный wake-триггер для ESPHome-спутника, сосуществование с AirPlay/bt-proxy, реальные тесты на Станции Мини 2.
 
@@ -95,5 +95,5 @@ Two protocols are central:
 - Сервер ESPHome API реализует plaintext и Noise-шифрование для подмножества voice assistant; проверен своим Noise-клиентом (эквивалент потока aioesphomeapi), с реальным Home Assistant ещё не проверялся.
 - `station-esphome` транслирует PCM микрофона и проигрывает TTS PCM через команды arecord/aplay по умолчанию; реальные имена ALSA-устройств на Мини 2 и точный формат TTS-аудио HA требуют проверки на железе.
 - Триггер пока ручной (SIGUSR1 / stdin); интеграция с локальным wake-словом клиента YaGPT — фаза 4.
-- Транспорт Sendspin (WebSocket/Noise/синхронизация часов/воспроизведение) — ещё фаза 3; есть только протокольные примитивы.
+- Транспорт/плеер Sendspin (фаза 3) работает для PCM s16le 44,1/48 кГц и проверен на локальном mock-сервере; декодирование FLAC/Opus, реальный Music Assistant и воспроизведение на станции ещё не проверялись.
 - На станции ничего не устанавливалось и не запускалось; весь код собран и покрыт тестами локально (`go test ./...`, ARM64-сборки с `CGO_ENABLED=0`).

@@ -212,7 +212,7 @@ More: [client/README.md](client/README.md).
 - AirPlay 2 receiver: embedded station-airplay v0.3.0 (RTSP/mDNS/PTP, AAC-LC, ALAC realtime, ALSA PCM helper), packaged as `yagpt-station-airplay`; refuses to run next to quasar-bridge.
 - bt-proxy: static ARMv7 binary, bus.conf, S55zbtproxy, install/uninstall scripts for exposing MPRIS players to Alice as Bluetooth sources.
 - ESPHome voice satellite (phase 2): plaintext/Noise_NNpsk0 API server, pipeline state machine, microphone PCM streaming and TTS playback via Configurable commands.
-- Sendspin foundations (phase 1): Go identity, Sentinel PSK, JSON messages, binary framing and audio chunk parsing for Music Assistant.
+- Sendspin player (phase 3, PCM): identity, Sentinel PSK, WebSocket/Noise KKpsk2 transport, player@v1 state, time sync and PCM audio reception (`cmd/station-sendspin`); FLAC/Opus decoding is next.
 
 ### Updating
 
@@ -482,7 +482,7 @@ Docker-образ на Alpine, два слушателя: администрат
 - Приёмник AirPlay 2: встроенный station-airplay v0.3.0 (RTSP/mDNS/PTP, AAC-LC, realtime ALAC, ALSA PCM-хелпер), упакованный как `yagpt-station-airplay`; отказывается работать рядом с quasar-bridge.
 - bt-proxy: статический ARMv7-бинарник, bus.conf, S55zbtproxy, скрипты установки/удаления — MPRIS-плееры выглядят для Алисы как Bluetooth-источники.
 - ESPHome-спутник (фаза 2): сервер plaintext/Noise_NNpsk0, конвейер спутника, поток PCM микрофона и воспроизведение TTS настраиваемыми командами.
-- Основы Sendspin (фаза 1): Go-идентичность, Sentinel PSK, JSON-сообщения, бинарный фрейминг и разбор аудио-чанков для Music Assistant.
+- Sendspin-плеер (фаза 3, PCM): идентичность, Sentinel PSK, транспорт WebSocket/Noise KKpsk2, состояние player@v1, синхронизация времени и приём PCM (`cmd/station-sendspin`); декодирование FLAC/Opus — дальше.
 
 ### Обновление
 
