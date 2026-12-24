@@ -1,14 +1,24 @@
 #!/bin/sh
 # Open an isolated Chromium/Chrome profile for official ChatGPT Voice using
-# YaGPT virtual audio sinks. PULSE_SOURCE/PULSE_SINK affect only this process;
-# global audio defaults and cookies of other browser profiles are not touched.
+# YaGPT virtual audio endpoints. PULSE_SOURCE must name the remap *source*
+# (yagpt_voice_input_mic), PULSE_SINK the virtual output sink; both affect
+# only this process. Global audio defaults and other browser profiles are
+# not touched.
 set -eu
 PROFILE="${YAGPT_VOICE_PROFILE:-$HOME/.local/state/yagpt/chatgpt-voice-profile}"
 URL="${1:-https://chatgpt.com/}"
 mkdir -p "$PROFILE"
 chmod 700 "$PROFILE"
-export PULSE_SOURCE="${YAGPT_VOICE_INPUT_SINK:-yagpt_voice_input}"
+INPUT_SINK="${YAGPT_VOICE_INPUT_SINK:-yagpt_voice_input}"
+MIC_SOURCE="${YAGPT_VOICE_MIC_SOURCE:-${INPUT_SINK}_mic}"
+export PULSE_SOURCE="$MIC_SOURCE"
 export PULSE_SINK="${YAGPT_VOICE_OUTPUT_SINK:-yagpt_voice_output}"
+if command -v pactl >/dev/null 2>&1; then
+  if ! pactl list short sources 2>/dev/null | awk '{print $2}' | grep -qx "$MIC_SOURCE"; then
+    echo "browser-voice-open: source $MIC_SOURCE not found; run: python3 scripts/browser-voice-audio.py prepare" >&2
+    exit 1
+  fi
+fi
 for b in chromium chromium-browser google-chrome google-chrome-stable; do
   if command -v "$b" >/dev/null 2>&1; then
     exec "$b" --user-data-dir="$PROFILE" --no-first-run --no-default-browser-check "$URL"

@@ -8,7 +8,7 @@ class Fake:
   self.calls.append(a)
   if a==("list","short","modules"):
    return "".join(f"{v['index']}\t{v['name']}\t{v.get('argument','')}\n" for v in self.mods)
-  if a[:2]==("load-module","module-null-sink"):
+  if a[:2] in (("load-module","module-null-sink"),("load-module","module-remap-source")):
    if self.fail and self.mods:raise RuntimeError("fixture failure")
    n=self.next;self.next+=1
    self.mods.append({"name":a[1],"index":n,"argument":" ".join(a[2:])});return str(n)
@@ -17,8 +17,9 @@ class Fake:
 class Cases(unittest.TestCase):
  def test_lifecycle(self):
   f=Fake();self.assertEqual(sum(m.status(f.run)["prepared"].values()),0)
-  self.assertEqual(sum(m.prepare(f.run)["prepared"].values()),2)
-  m.prepare(f.run);self.assertEqual(sum(x[0]=="load-module" for x in f.calls),2)
+  self.assertEqual(sum(m.prepare(f.run)["prepared"].values()),3)
+  m.prepare(f.run);self.assertEqual(sum(x[0]=="load-module" for x in f.calls),3)
+  self.assertTrue(any(c[:2]==("load-module","module-remap-source") and "source_name=yagpt_voice_input_mic" in c and "master=yagpt_voice_input.monitor" in c for c in f.calls))
   self.assertEqual(sum(m.remove(f.run)["prepared"].values()),0)
   self.assertTrue(all(x[0] in ("list","load-module","unload-module") for x in f.calls))
  def test_rollback(self):

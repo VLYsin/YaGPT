@@ -48,7 +48,8 @@ def prepare(run):
  try:
   for n,description in zip(NAMES,DESCRIPTIONS):
    if n in initial:continue
-   index=run("load-module","module-null-sink","sink_name="+n,"rate=48000","channels="+("1" if n==NAMES[0] else "2"),"sink_properties=device.description="+description).strip()
+   mono=n==NAMES[0]
+   index=run("load-module","module-null-sink","sink_name="+n,"rate=48000","channels="+("1" if mono else "2"),"channel_map="+("mono" if mono else "front-left,front-right"),"sink_properties=device.description="+description).strip()
    if not index.isdecimal():raise RuntimeError("Unexpected module ID")
    created.append((n,int(index)))
   present=owned(listing(run))

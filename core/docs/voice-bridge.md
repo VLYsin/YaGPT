@@ -79,7 +79,7 @@ YAGPT_VOICE_BRIDGE=1 YAGPT_VOICE_BRIDGE_LIVE_TEST=1 go test -run TestVoiceBridge
 
 ## Изолированный браузер (как в Alisa Voice)
 
-Скрипт `scripts/browser-voice-open.sh` запускает Chromium/Chrome с отдельным профилем и переменными `PULSE_SOURCE`/`PULSE_SINK`, указывающими на `yagpt_voice_input`/`yagpt_voice_output`. Глобальные устройства ввода/вывода и cookies других профилей не меняются; вход и голосовой режим выполняются вручную в официальном интерфейсе ChatGPT. Профиль хранится в `~/.local/state/yagpt/chatgpt-voice-profile` (или `YAGPT_VOICE_PROFILE`).
+Скрипт `scripts/browser-voice-open.sh` запускает Chromium/Chrome с отдельным профилем и переменными `PULSE_SOURCE`/`PULSE_SINK`: источник `yagpt_voice_input_mic` (remap-source, видимый браузеру как обычный микрофон; задаётся до запуска через `prepare`) и sink `yagpt_voice_output`. Скрипт заранее проверяет наличие источника и подсказывает `prepare`, если его нет. Глобальные устройства ввода/вывода и cookies других профилей не меняются; вход и голосовой режим выполняются вручную в официальном интерфейсе ChatGPT. Профиль хранится в `~/.local/state/yagpt/chatgpt-voice-profile` (или `YAGPT_VOICE_PROFILE`).
 
 ```sh
 python3 scripts/browser-voice-audio.py prepare
