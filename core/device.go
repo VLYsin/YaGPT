@@ -313,7 +313,7 @@ func (s *core) deviceListener(ctx context.Context, admin http.Handler) (*http.Se
 	if e != nil {
 		return nil, nil, errors.New("device TLS certificate unavailable")
 	}
-	l, e := net.Listen("tcp", ":8443")
+	l, e := net.Listen("tcp", envOr("YAGPT_DEVICE_ADDR", ":8443"))
 	if e != nil {
 		return nil, nil, e
 	}

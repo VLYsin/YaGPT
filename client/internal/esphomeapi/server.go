@@ -122,9 +122,6 @@ func (s *Server) HandleConn(ctx context.Context, conn net.Conn) error {
 	}
 	sess := &Session{tr: tr}
 	helloDone := false
-	subscribed := false
-	flags := uint32(0)
-	_ = subscribed
 	for {
 		typ, payload, err := tr.Recv()
 		if err != nil {
@@ -180,9 +177,6 @@ func (s *Server) HandleConn(ctx context.Context, conn net.Conn) error {
 			if err != nil {
 				return err
 			}
-			subscribed, flags = req.Subscribe, req.Flags
-			_ = subscribed
-			_ = flags
 			if s.callbacks.OnVoiceAssistantSubscribe != nil {
 				s.callbacks.OnVoiceAssistantSubscribe(sess, req.Subscribe, req.Flags)
 			}
@@ -218,7 +212,7 @@ func (s *Server) HandleConn(ctx context.Context, conn net.Conn) error {
 			if s.callbacks.OnVoiceAssistantAnnounce != nil {
 				s.callbacks.OnVoiceAssistantAnnounce(sess, req)
 			}
-			if err := sess.SendRaw(MsgVoiceAssistantAnnFin, EncodeAnnounceFinished(true)); err != nil {
+			if err := sess.SendRaw(MsgVoiceAssistantAnnounceFinished, EncodeAnnounceFinished(true)); err != nil {
 				return err
 			}
 		case MsgDisconnectRequest:
@@ -260,7 +254,7 @@ func (s *Session) SendVoiceAssistantEvent(ev VoiceAssistantEventResponse) error 
 
 // SendAnnounceFinished acknowledges a VoiceAssistantAnnounceRequest.
 func (s *Session) SendAnnounceFinished(success bool) error {
-	return s.SendRaw(MsgVoiceAssistantAnnFin, EncodeAnnounceFinished(success))
+	return s.SendRaw(MsgVoiceAssistantAnnounceFinished, EncodeAnnounceFinished(success))
 }
 
 // SetReadDeadline is a helper for tests and callers that enforce timeouts.

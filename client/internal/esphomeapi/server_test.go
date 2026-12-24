@@ -124,7 +124,7 @@ func TestServerHandshakeAndVoiceAssistant(t *testing.T) {
 	aw.String(2, "hello")
 	writeClientFrame(t, cliConn, MsgVoiceAssistantAnnounce, aw.Data())
 	typ, payload = readServerFrame(t, br)
-	if typ != MsgVoiceAssistantAnnFin {
+	if typ != MsgVoiceAssistantAnnounceFinished {
 		t.Fatalf("expected announce finished, got %d", typ)
 	}
 	afs, _ := Fields(payload)

@@ -37,6 +37,7 @@ type Satellite struct {
 	captureCancel context.CancelFunc
 	playback      io.WriteCloser
 	busy          bool
+	watchdog      *time.Timer
 	conversation  atomic.Value // string
 }
 
@@ -98,8 +99,7 @@ func (s *Satellite) onEvent(_ *esphomeapi.Session, ev esphomeapi.VoiceAssistantE
 		s.logf("HA VAD started")
 	}
 	if ev.EventType == esphomeapi.VoiceEventRunEnd || ev.EventType == esphomeapi.VoiceEventError {
-		s.closePlaybackLocked()
-		s.busy = false
+		s.stopLocked()
 	}
 }
 
@@ -158,6 +158,7 @@ func (s *Satellite) Trigger(ctx context.Context, wakePhrase string) error {
 	s.capture = rc
 	s.captureCancel = cancel
 	s.busy = true
+	s.watchdog = time.AfterFunc(90*time.Second, s.onWatchdog)
 	s.logf("voice pipeline started id=%s wake=%q", id, wakePhrase)
 	go s.captureLoop(capCtx, sess, rc)
 	return nil
@@ -186,10 +187,6 @@ func (s *Satellite) captureLoop(ctx context.Context, sess *esphomeapi.Session, r
 		s.capture = nil
 		s.captureCancel = nil
 	}
-	busy := s.busy && s.playback == nil
-	if busy {
-		// Keep busy while the pipeline awaits response/TTS events unless HA already ended it.
-	}
 	s.mu.Unlock()
 	_ = rc.Close()
 }
@@ -215,7 +212,21 @@ func (s *Satellite) closePlaybackLocked() {
 func (s *Satellite) stopLocked() {
 	s.stopCaptureLocked()
 	s.closePlaybackLocked()
+	if s.watchdog != nil {
+		s.watchdog.Stop()
+		s.watchdog = nil
+	}
 	s.busy = false
+}
+
+func (s *Satellite) onWatchdog() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.busy {
+		return
+	}
+	s.logf("voice pipeline timed out")
+	s.stopLocked()
 }
 
 // Stop ends any active capture/playback.

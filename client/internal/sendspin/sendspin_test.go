@@ -3,6 +3,7 @@ package sendspin
 import (
 	"bytes"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -117,4 +118,12 @@ func TestReassembler(t *testing.T) {
 	if _, _, _, err := r.Push(EncodeBinaryMessage(BinaryPlayerAudio, make([]byte, 12))); err == nil {
 		t.Fatal("expected non-fragment while active error")
 	}
+}
+
+func statPerm(path string) (os.FileMode, error) {
+	st, err := os.Stat(path)
+	if err != nil {
+		return 0, err
+	}
+	return st.Mode().Perm(), nil
 }

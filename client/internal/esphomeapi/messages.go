@@ -2,24 +2,24 @@ package esphomeapi
 
 // ESPHome Native API message type IDs (api.proto).
 const (
-	MsgHelloRequest             uint32 = 1
-	MsgHelloResponse            uint32 = 2
-	MsgDisconnectRequest        uint32 = 5
-	MsgDisconnectResponse       uint32 = 6
-	MsgPingRequest              uint32 = 7
-	MsgPingResponse             uint32 = 8
-	MsgDeviceInfoRequest        uint32 = 9
-	MsgDeviceInfoResponse       uint32 = 10
-	MsgListEntitiesRequest      uint32 = 11
-	MsgListEntitiesDoneResponse uint32 = 19
-	MsgSubscribeStatesRequest   uint32 = 20
-	MsgSubscribeVoiceAssistant  uint32 = 89
-	MsgVoiceAssistantRequest    uint32 = 90
-	MsgVoiceAssistantResponse   uint32 = 91
-	MsgVoiceAssistantEvent      uint32 = 92
-	MsgVoiceAssistantAudio      uint32 = 106
-	MsgVoiceAssistantAnnounce   uint32 = 119
-	MsgVoiceAssistantAnnFin     uint32 = 120
+	MsgHelloRequest                   uint32 = 1
+	MsgHelloResponse                  uint32 = 2
+	MsgDisconnectRequest              uint32 = 5
+	MsgDisconnectResponse             uint32 = 6
+	MsgPingRequest                    uint32 = 7
+	MsgPingResponse                   uint32 = 8
+	MsgDeviceInfoRequest              uint32 = 9
+	MsgDeviceInfoResponse             uint32 = 10
+	MsgListEntitiesRequest            uint32 = 11
+	MsgListEntitiesDoneResponse       uint32 = 19
+	MsgSubscribeStatesRequest         uint32 = 20
+	MsgSubscribeVoiceAssistant        uint32 = 89
+	MsgVoiceAssistantRequest          uint32 = 90
+	MsgVoiceAssistantResponse         uint32 = 91
+	MsgVoiceAssistantEvent            uint32 = 92
+	MsgVoiceAssistantAudio            uint32 = 106
+	MsgVoiceAssistantAnnounce         uint32 = 119
+	MsgVoiceAssistantAnnounceFinished uint32 = 120
 )
 
 // Device info voice-assistant feature bits.

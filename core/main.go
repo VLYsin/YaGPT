@@ -20,7 +20,23 @@ import (
 )
 
 const version = "0.22.0"
-const dataDir = "/state"
+
+// dataDir holds private runtime state; override for standalone/release runs.
+var dataDir = envOr("YAGPT_DATA_DIR", "/state")
+
+// assetsDir locates Web UI/Swagger assets: explicit env, next to the binary, or the container path.
+func assetsDir() string {
+	if v := strings.TrimSpace(os.Getenv("YAGPT_ASSETS")); v != "" {
+		return v
+	}
+	if exe, e := os.Executable(); e == nil {
+		p := filepath.Join(filepath.Dir(exe), "assets")
+		if st, e := os.Stat(p); e == nil && st.IsDir() {
+			return p
+		}
+	}
+	return "/app/assets"
+}
 
 type apiError struct {
 	Code    string `json:"code"`
@@ -364,7 +380,7 @@ func run() error {
 	}
 	voice := newVoiceEngine()
 	log.Printf("voice mode: %s", voiceModeName(voice))
-	s := &core{persona: newPersonaStore(filepath.Join(dataDir, "persona.json")), calendar: &calendarStore{path: filepath.Join(dataDir, "calendar.json")}, providerSettingsPath: filepath.Join(dataDir, "providers.json"), noteStore: newNoteStore(filepath.Join(dataDir, "notes.json")), reminders: newReminderStore(filepath.Join(dataDir, "reminders.json")), jobQueue: newDeviceJobQueue(filepath.Join(dataDir, "device-jobs.json")), providers: providers, token: token, busy: make(chan struct{}, 1), alarms: alarms, assets: "/app/assets", voice: voice, limiter: newAuthLimiter(20, time.Minute), chat: actualChat}
+	s := &core{persona: newPersonaStore(filepath.Join(dataDir, "persona.json")), calendar: &calendarStore{path: filepath.Join(dataDir, "calendar.json")}, providerSettingsPath: filepath.Join(dataDir, "providers.json"), noteStore: newNoteStore(filepath.Join(dataDir, "notes.json")), reminders: newReminderStore(filepath.Join(dataDir, "reminders.json")), jobQueue: newDeviceJobQueue(filepath.Join(dataDir, "device-jobs.json")), providers: providers, token: token, busy: make(chan struct{}, 1), alarms: alarms, assets: assetsDir(), voice: voice, limiter: newAuthLimiter(20, time.Minute), chat: actualChat}
 	s.device, e = loadDevice(filepath.Join(dataDir, "device.json"), s)
 	if e != nil {
 		return e
@@ -374,7 +390,7 @@ func run() error {
 		return e
 	}
 	adminHandler := s.handler()
-	srv := &http.Server{Addr: ":8080", Handler: adminHandler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 20 * time.Second, WriteTimeout: 100 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16384}
+	srv := &http.Server{Addr: envOr("YAGPT_ADMIN_ADDR", ":8080"), Handler: adminHandler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 20 * time.Second, WriteTimeout: 100 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16384}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go s.reminders.run(ctx, s.jobQueue)
