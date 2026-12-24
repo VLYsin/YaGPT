@@ -26,6 +26,7 @@ YaGPT is a local voice-assistant platform made of two parts: a server **Core** a
 - **Own core instead of a cloud assistant**: voice dialogue through official APIs (Gemini Live, ChatGPT Voice) or a local mock, with selectable models and quota checks.
 - **Control and privacy**: the station talks to the core over HTTPS with its own certificate and device token; the admin UI/API listens only on localhost; keys, state and logs stay local.
 - **Everyday scenarios**: alarms and timers with voice stop/snooze, reminders, notes, current and weekly weather (Open-Meteo / Meteosource), internet radio, Home Assistant control, music playback, and an **AirPlay 2 audio receiver** on the station for streaming from iPhone.
+- **Bluetooth MPRIS proxy (optional)**: bt-proxy exposes MPRIS players on the station to the stock Alice/`maind` as connected Bluetooth phones through a private D-Bus bus and virtual BlueZ devices.
 - **Embedded-hardware friendly**: ARM64 client, clock display with LISTENING/THINKING/SPEAKING indication, splash screen, physical buttons and volume control, server-side wake-word detection.
 - **Open and reproducible**: MIT license, Go + Docker, documented API (OpenAPI/Swagger) and tests for core and client.
 
@@ -51,6 +52,7 @@ YaGPT is a local voice-assistant platform made of two parts: a server **Core** a
 - Footprint: static CGO-disabled binaries (station daemon is ~7 MB); configuration, state and logs are stored on the station.
 - Network: HTTPS access to the core device port `18781`.
 - AirPlay 2 receiver (optional): root access, glibc/ALSA `default`, Linux ARM64 or ARMv7, free TCP `7000` and UDP `319/320/5353` ports, mDNS multicast allowed.
+- Bluetooth proxy bt-proxy (optional): root access, firmware BlueZ/bluealsa stack and D-Bus; static ARMv7 binary is bundled in `client/btproxy/`.
 
 **Web UI**: any modern browser at `http://127.0.0.1:18780/ui/`.
 
@@ -92,6 +94,7 @@ YaGPT is a local voice-assistant platform made of two parts: a server **Core** a
 │   └── Dockerfile
 └── client/      # station client (Go, ARM64)
     ├── cmd/     # station-client, station-display, station-button-input, wake-router, tap-fixture-recv, station-airplay
+    ├── btproxy/ # bt-proxy binary, bus.conf, S55zbtproxy, install/uninstall
     ├── internal/wakediag/
     ├── station/ # init scripts and station service scripts
     ├── scripts/ # station lab/service scripts
@@ -185,6 +188,7 @@ YaGPT is a local voice-assistant platform made of two parts: a server **Core** a
 
 6. Offline bundle helper (optional): build `go build -o /tmp/yagpt-provision ./cmd/yagpt-provision` and use `prepare`/`check` to prepare masked config files and registration data — see `docs/provisioning.md`.
 7. Optional AirPlay 2 receiver: in `client/` run `VERSION=0.1.0 sh scripts/build-airplay.sh /tmp/yagpt-station-airplay`, copy the packaged binary to `/data/opt/bin/yagpt-station-airplay` (0755), check with `/data/opt/bin/yagpt-station-airplay -check` and start as root with `-data-dir /data/opt/etc/yagpt-client/airplay`. Details: [client/docs/airplay.md](client/docs/airplay.md).
+8. Optional Bluetooth proxy: copy `client/btproxy/` to the station, run `./install.sh --yes` as root and reboot; rollback with `./uninstall.sh --yes`. Details: [client/docs/bt-proxy.md](client/docs/bt-proxy.md).
 
 <a id="core-server"></a>
 ### Core (server)
@@ -261,6 +265,7 @@ YaGPT is free and open-source (MIT). Donations are voluntary and help cover deve
 - **Media and radio**: GStreamer playback, approved radio catalog, SoundCloud streams, media queue, playback receipts, Spotifyd launched on demand and stopped by idle timeout.
 - **Wake subsystem**: PDM capture, dual-KWS router for Gemini/GPT phrases, wake display phases, wake diagnostics.
 - **AirPlay 2 receiver**: Go receiver embedded from station-airplay (RTSP/mDNS/PTP, AAC-LC and ALAC, embedded ALSA PCM helper), packaged as `yagpt-station-airplay`.
+- **Bluetooth proxy (bt-proxy)**: bundled static ARMv7 binary, private bus config, init script and install/uninstall scripts to expose MPRIS players to Alice as Bluetooth sources.
 - **Updates and diagnostics**: read-only doctor checks, Ed25519-signed update verification/apply/rollback with SHA-256, local metrics and telemetry.
 
 ### Updating
@@ -365,6 +370,7 @@ YaGPT — локальная платформа голосового ассис�
 - **Своё ядро вместо облачного ассистента**: голосовой диалог через официальные API (Gemini Live, ChatGPT Voice) или локальный mock, с выбором моделей и проверкой квот.
 - **Контроль и приватность**: станция общается с ядром по HTTPS с отдельным сертификатом и токеном устройства; административный UI/API слушает только localhost; ключи, состояние и логи остаются локально.
 - **Повседневные сценарии**: будильники и таймеры с голосовыми «стоп» и «пауза», напоминания, заметки, погода на сегодня и неделю (Open-Meteo / Meteosource), интернет-радио, управление Home Assistant, воспроизведение музыки и **приёмник AirPlay 2** на станции для трансляции с iPhone.
+- **Bluetooth-прокси MPRIS (опционально)**: bt-proxy показывает MPRIS-плееры станции штатной Алисе/`maind` как подключённые Bluetooth-телефоны через приватную шину D-Bus и виртуальные устройства BlueZ.
 - **Работа на встраиваемом железе**: ARM64-клиент, дисплей часов с индикацией LISTENING/THINKING/SPEAKING, splash-экран, физические кнопки и регулировка громкости, серверное распознавание wake-слов.
 - **Открытость и воспроизводимость**: лицензия MIT, Go + Docker, документированный API (OpenAPI/Swagger) и тесты для ядра и клиента.
 
@@ -390,6 +396,7 @@ YaGPT — локальная платформа голосового ассис�
 - Занимаемое место: статические бинарники без CGO (демон станции ~7 МБ); конфигурация, состояние и логи хранятся на станции.
 - Сеть: HTTPS-доступ к порту устройства в ядре `18781`.
 - Приёмник AirPlay 2 (опционально): root-доступ, glibc/ALSA `default`, Linux ARM64 или ARMv7, свободные TCP `7000` и UDP `319/320/5353`, разрешён multicast mDNS.
+- Bluetooth-прокси bt-proxy (опционально): root-доступ, Bluetooth-стек прошивки BlueZ/bluealsa и D-Bus; статический ARMv7-бинарник лежит в `client/btproxy/`.
 
 **Web UI**: любой современный браузер по адресу `http://127.0.0.1:18780/ui/`.
 
@@ -524,6 +531,7 @@ YaGPT — локальная платформа голосового ассис�
 
 6. Офлайн-комплект (опционально): соберите `go build -o /tmp/yagpt-provision ./cmd/yagpt-provision` и используйте `prepare`/`check` для подготовки закрытых файлов конфигурации и данных регистрации — см. `docs/provisioning.md`.
 7. Приёмник AirPlay 2 (опционально): в `client/` выполните `VERSION=0.1.0 sh scripts/build-airplay.sh /tmp/yagpt-station-airplay`, скопируйте упакованный бинарник в `/data/opt/bin/yagpt-station-airplay` (0755), проверьте `/data/opt/bin/yagpt-station-airplay -check` и запускайте от root с `-data-dir /data/opt/etc/yagpt-client/airplay`. Подробности: [client/docs/airplay.md](client/docs/airplay.md).
+8. Bluetooth-прокси (опционально): скопируйте `client/btproxy/` на станцию, выполните `./install.sh --yes` от root и перезагрузитесь; откат — `./uninstall.sh --yes`. Подробности: [client/docs/bt-proxy.md](client/docs/bt-proxy.md).
 
 <a id="ядро-сервер"></a>
 ### Ядро (сервер)
@@ -600,6 +608,7 @@ YaGPT — бесплатное открытое ПО (MIT). Донаты доб�
 - **Медиа и радио**: воспроизведение через GStreamer, разрешённый каталог радио, потоки SoundCloud, очередь медиа, подтверждения воспроизведения, запуск Spotifyd по требованию и остановка по простою.
 - **Wake-подсистема**: PDM-захват, dual-KWS роутер для фраз Gemini/GPT, фазы индикации wake, диагностика wake.
 - **Приёмник AirPlay 2**: Go-приёмник на основе station-airplay (RTSP/mDNS/PTP, AAC-LC и ALAC, встроенный ALSA PCM-хелпер), упакованный как `yagpt-station-airplay`.
+- **Bluetooth-прокси (bt-proxy)**: встроенный статический ARMv7-бинарник, конфиг приватной шины, init-скрипт и скрипты установки/удаления, показывающие MPRIS-плееры Алисе как Bluetooth-источники.
 - **Обновления и диагностика**: read-only проверки doctor, проверка/установка/откат обновлений с подписью Ed25519 и SHA-256, локальные метрики и телеметрия.
 
 ### Обновление

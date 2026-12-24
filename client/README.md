@@ -28,6 +28,7 @@ YaGPT Client is the station side of the platform for **Yandex Station Mini 2, mo
 - `internal/wakediag` — wake diagnostics.
 - `station/` — init scripts and station service scripts.
 - `scripts/` — station lab and service scripts.
+- `btproxy/` — bt-proxy static binary, private bus config, init script and install/uninstall scripts (Bluetooth proxy for MPRIS players).
 
 <a id="build"></a>
 ### Build
@@ -54,9 +55,13 @@ Station installation (paths, `config.json`, init script) and update steps: [Root
 
 Device configuration and state (`/data/opt/etc/yagpt-client/config.json` and neighbors) live only on the device and are not part of this repository.
 
+### Bluetooth proxy (bt-proxy)
+
+`btproxy/` bundles the upstream bt-proxy (static ARMv7 Rust binary, CC-BY-4.0) with `bus.conf`, `S55zbtproxy` and our `install.sh`/`uninstall.sh`. It moves `bluetoothd`/`bluealsa` to a private D-Bus bus and exposes MPRIS players on the station to the stock Alice/`maind` as connected Bluetooth devices. Install on the station as root from the copied `client/btproxy/` directory: `./install.sh --yes`, then reboot; rollback: `./uninstall.sh --yes` and reboot. Requirements: root, firmware BlueZ/bluealsa stack, D-Bus. Details, verification and gotchas: [docs/bt-proxy.md](docs/bt-proxy.md); licenses: [licenses/btproxy/](licenses/btproxy/) and [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
+
 ### License
 
-MIT License — see [LICENSE](../LICENSE). Third-party notices: [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md); AirPlay license copies: [licenses/airplay/](licenses/airplay/).
+MIT License — see [LICENSE](../LICENSE). Third-party notices: [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md); AirPlay license copies: [licenses/airplay/](licenses/airplay/); bt-proxy license: [licenses/btproxy/](licenses/btproxy/).
 
 ### Links
 
@@ -94,6 +99,7 @@ YaGPT Client — клиентская часть платформы для **С�
 - `internal/wakediag` — диагностика wake-событий.
 - `station/` — init-скрипты и служебные скрипты станции.
 - `scripts/` — лабораторные и сервисные скрипты станции.
+- `btproxy/` — статический бинарник bt-proxy, конфиг приватной шины, init-скрипт и скрипты install/uninstall (Bluetooth-прокси для MPRIS-плееров).
 
 <a id="сборка"></a>
 ### Сборка
@@ -120,9 +126,13 @@ VERSION=0.1.0 sh scripts/build-airplay.sh /tmp/yagpt-station-airplay
 
 Конфигурация и состояние устройства (`/data/opt/etc/yagpt-client/config.json` и рядом) хранятся только на станции и в репозиторий не входят.
 
+### Bluetooth-прокси (bt-proxy)
+
+`btproxy/` содержит upstream bt-proxy (статический ARMv7 Rust-бинарник, CC-BY-4.0), `bus.conf`, `S55zbtproxy` и наши `install.sh`/`uninstall.sh`. Он переводит `bluetoothd`/`bluealsa` на приватную шину D-Bus и показывает MPRIS-плееры станции штатной Алисе/`maind` как подключённые Bluetooth-устройства. Установка на станции от root из скопированного каталога `client/btproxy/`: `./install.sh --yes`, затем перезагрузка; откат: `./uninstall.sh --yes` и перезагрузка. Требования: root, Bluetooth-стек прошивки BlueZ/bluealsa, D-Bus. Подробности, проверка и грабли: [docs/bt-proxy.md](docs/bt-proxy.md); лицензии: [licenses/btproxy/](licenses/btproxy/) и [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
+
 ### Лицензия
 
-Лицензия MIT — см. [LICENSE](../LICENSE). Уведомления о сторонних компонентах: [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md); лицензии AirPlay: [licenses/airplay/](licenses/airplay/).
+Лицензия MIT — см. [LICENSE](../LICENSE). Уведомления о сторонних компонентах: [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md); лицензии AirPlay: [licenses/airplay/](licenses/airplay/); лицензия bt-proxy: [licenses/btproxy/](licenses/btproxy/).
 
 ### Ссылки
 

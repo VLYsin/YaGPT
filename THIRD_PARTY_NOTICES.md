@@ -42,6 +42,15 @@ License copies are in `client/licenses/airplay/`:
 
 The AirPlay receiver and its PCM helper are built from the unmodified upstream module; see `client/docs/airplay.md` and `client/scripts/build-airplay.sh`.
 
+### Bluetooth proxy (bt-proxy) (client)
+
+`client/btproxy/bt-proxy` is the prebuilt static ARMv7 musl binary from the Yandex Station Extended project:
+
+- Source: https://github.com/Marker284/yandex-station-extended/tree/main/contrib/bt-proxy — CC-BY-4.0, Copyright (c) 2026 Марк Писаренко (hackalice), Yandex Station Extended.
+- Binary: https://github.com/Marker284/yandex-station-binaries/raw/main/bin/bt-proxy, SHA-256 `7be9f99584e68b97a8b8f0bb372325911634d16031a9501a862f513fac070d27`.
+- Built with Rust crates: zbus 5 (MIT), futures-util (MIT/Apache-2.0), async-io (MIT/Apache-2.0), signal-hook (Apache-2.0/MIT), plus the Rust standard library.
+- License text: `client/licenses/btproxy/CC-BY-4.0.txt`; `bus.conf` and `S55zbtproxy` are from the same upstream `contrib/bt-proxy` directory.
+
 ## Third-party services and trademarks
 
 The project integrates with external services through official APIs. No proprietary service code is bundled; you use your own accounts and keys, and the services' terms apply:
