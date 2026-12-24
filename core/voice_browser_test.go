@@ -1,0 +1,70 @@
+package main
+
+import (
+	"context"
+	"strings"
+	"testing"
+)
+
+func TestPrepareBrowserAudioRoutesStreams(t *testing.T) {
+	b := &voiceBridge{enabled: true, inputSink: "yagpt_voice_input", outputSink: "yagpt_voice_output"}
+	var calls []string
+	run := func(args ...string) ([]byte, error) {
+		key := strings.Join(args, " ")
+		calls = append(calls, key)
+		switch key {
+		case "-f json list source-outputs":
+			return []byte(`[{"index":10,"source":99,"mute":true,"corked":false,"properties":{"application.name":"Chromium","application.process.id":"123"}},{"index":11,"source":99,"mute":true,"corked":false,"properties":{"application.name":"Chromium","application.process.id":"999"}}]`), nil
+		case "-f json list sources":
+			return []byte(`[{"index":5,"name":"yagpt_voice_input.monitor","mute":false},{"index":6,"name":"yagpt_voice_input_mic","mute":false}]`), nil
+		case "-f json list sinks":
+			return []byte(`[{"index":7,"name":"yagpt_voice_output","mute":false}]`), nil
+		case "-f json list sink-inputs":
+			return []byte(`[{"index":20,"sink":1,"mute":true,"properties":{"application.name":"Chromium","application.process.id":"123"}}]`), nil
+		}
+		return nil, nil
+	}
+	active, err := b.prepareBrowserAudioWith(context.Background(), run, map[int]bool{123: true})
+	if err != nil || !active {
+		t.Fatalf("active=%v err=%v", active, err)
+	}
+	joined := strings.Join(calls, "\n")
+	for _, want := range []string{
+		"move-source-output 10 yagpt_voice_input_mic",
+		"set-source-output-mute 10 0",
+		"move-sink-input 20 yagpt_voice_output",
+		"set-sink-input-mute 20 0",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("missing call %q in\n%s", want, joined)
+		}
+	}
+	if strings.Contains(joined, "move-source-output 11") {
+		t.Fatal("foreign browser profile stream was touched")
+	}
+}
+
+func TestPrepareBrowserAudioNoStreams(t *testing.T) {
+	b := &voiceBridge{enabled: true, inputSink: "yagpt_voice_input", outputSink: "yagpt_voice_output"}
+	run := func(args ...string) ([]byte, error) { return []byte(`[]`), nil }
+	active, err := b.prepareBrowserAudioWith(context.Background(), run, map[int]bool{})
+	if err != nil || active {
+		t.Fatalf("active=%v err=%v", active, err)
+	}
+}
+
+func TestPrepareBrowserAudioMutedInputSource(t *testing.T) {
+	b := &voiceBridge{enabled: true, inputSink: "yagpt_voice_input", outputSink: "yagpt_voice_output"}
+	run := func(args ...string) ([]byte, error) {
+		switch strings.Join(args, " ") {
+		case "-f json list source-outputs":
+			return []byte(`[{"index":10,"source":5,"mute":false,"corked":false,"properties":{"application.name":"Chromium","application.process.id":"123"}}]`), nil
+		case "-f json list sources":
+			return []byte(`[{"index":5,"name":"yagpt_voice_input.monitor","mute":false},{"index":6,"name":"yagpt_voice_input_mic","mute":true}]`), nil
+		}
+		return []byte(`[]`), nil
+	}
+	if _, err := b.prepareBrowserAudioWith(context.Background(), run, map[int]bool{123: true}); err == nil {
+		t.Fatal("expected muted virtual source error")
+	}
+}

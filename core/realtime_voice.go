@@ -40,15 +40,21 @@ func (s *core) registerRealtimeVoice(mux *http.ServeMux) {
 		if b != nil {
 			input, output, enabled = b.inputSink, b.outputSink, b.enabled
 		}
-		respond(w, 200, map[string]any{
+		data := map[string]any{
 			"mode": "chatgpt_voice_app", "enabled": enabled, "ready": s.voiceReady(r.Context()),
 			"input_sink": input, "output_sink": output, "audio_turn": true, "local_speech": false,
 			"instructions": []string{
 				"bash scripts/browser-voice-audio.py prepare",
-				"В браузере открыть официальный ChatGPT Voice и выбрать микрофон YaGPT_Browser_Input.monitor и динамик YaGPT_Browser_Output",
+				"sh scripts/browser-voice-open.sh https://chatgpt.com/ (микрофон YaGPT_Browser_Microphone, динамик YaGPT_Browser_Output)",
 				"Включить в compose YAGPT_VOICE_BRIDGE=1 и перезапустить Core",
 			},
-		})
+		}
+		if b != nil {
+			for k, v := range b.browserStatus(r.Context()) {
+				data[k] = v
+			}
+		}
+		respond(w, 200, data)
 	}))
 	mux.HandleFunc("POST /v1/voice/realtime/preview", s.protected(realtimeVoicePreview))
 }

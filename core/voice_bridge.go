@@ -96,6 +96,13 @@ func (b *voiceBridge) Exchange(ctx context.Context, wav []byte) ([]byte, error) 
 	if validWav(wav, true) != nil {
 		return nil, errWav
 	}
+	active, e := b.prepareBrowserAudio(ctx)
+	if e != nil {
+		return nil, errors.Join(errVoiceBridgeUnavailable, e)
+	}
+	if !active {
+		return nil, errors.Join(errVoiceBridgeUnavailable, errVoiceBridgeNoBrowser)
+	}
 	dir, e := os.MkdirTemp("", "voice-bridge-")
 	if e != nil {
 		return nil, errVoiceBridgeUnavailable
@@ -105,6 +112,17 @@ func (b *voiceBridge) Exchange(ctx context.Context, wav []byte) ([]byte, error) 
 	if e = os.WriteFile(in, wav, 0600); e != nil {
 		return nil, errVoiceBridgeUnavailable
 	}
+	capCtx, cancelCapture := context.WithCancel(ctx)
+	defer cancelCapture()
+	type capResult struct {
+		wav []byte
+		err error
+	}
+	capCh := make(chan capResult, 1)
+	go func() {
+		wav, err := b.capture(capCtx)
+		capCh <- capResult{wav, err}
+	}()
 	playCtx, playCancel := context.WithTimeout(ctx, 20*time.Second)
 	defer playCancel()
 	if out, e := exec.CommandContext(playCtx, "paplay", "--device="+b.inputSink, in).CombinedOutput(); e != nil {
@@ -114,10 +132,17 @@ func (b *voiceBridge) Exchange(ctx context.Context, wav []byte) ([]byte, error) 
 		}
 		return nil, errVoiceBridgeUnavailable
 	}
-	if ctx.Err() != nil {
+	select {
+	case res := <-capCh:
+		return res.wav, res.err
+	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
-	return b.capture(ctx)
+}
+
+type bridgeFrame struct {
+	at   time.Time
+	data []byte
 }
 
 func (b *voiceBridge) capture(ctx context.Context) ([]byte, error) {
@@ -138,7 +163,7 @@ func (b *voiceBridge) capture(ctx context.Context) ([]byte, error) {
 		cancel()
 		_ = cmd.Wait()
 	}()
-	frames := make(chan []byte, 64)
+	frames := make(chan bridgeFrame, 8)
 	go func() {
 		defer close(frames)
 		buf := make([]byte, bridgeFrameBytes)
@@ -148,10 +173,19 @@ func (b *voiceBridge) capture(ctx context.Context) ([]byte, error) {
 			}
 			cp := make([]byte, len(buf))
 			copy(cp, buf)
+			fr := bridgeFrame{at: time.Now(), data: cp}
 			select {
-			case frames <- cp:
-			case <-capCtx.Done():
-				return
+			case frames <- fr:
+			default:
+				select {
+				case <-frames:
+				default:
+				}
+				select {
+				case frames <- fr:
+				case <-capCtx.Done():
+					return
+				}
 			}
 		}
 	}()
@@ -188,10 +222,14 @@ func (b *voiceBridge) capture(ctx context.Context) ([]byte, error) {
 				}
 				goto done
 			}
-			loud := rms16(fr) >= bridgeOnsetRMS
+			if time.Since(fr.at) > 120*time.Millisecond {
+				continue
+			}
+			fd := fr.data
+			loud := rms16(fd) >= bridgeOnsetRMS
 			if !started {
 				if loud {
-					pending = append(pending, fr)
+					pending = append(pending, fd)
 					if len(pending) >= 3 {
 						started = true
 						onset.Stop()
@@ -207,10 +245,10 @@ func (b *voiceBridge) capture(ctx context.Context) ([]byte, error) {
 				}
 				continue
 			}
-			if pcm.Len()+len(fr) > bridgeMaxCapture {
+			if pcm.Len()+len(fd) > bridgeMaxCapture {
 				goto done
 			}
-			pcm.Write(fr)
+			pcm.Write(fd)
 			now := time.Now()
 			if loud {
 				lastVoice = now

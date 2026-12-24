@@ -25,7 +25,7 @@
 1. Станция записывает фразу (кнопка/talk) и отправляет WAV 16 кГц моно на `POST /device/v1/turn` (или `/device/v1/turn-stream`).
 2. Core проигрывает этот WAV в виртуальный sink `yagpt_voice_input`. Браузер Chrome с открытым официальным ChatGPT Voice выбирает микрофон `YaGPT_Browser_Input.monitor`.
 3. ChatGPT отвечает голосом в sink `yagpt_voice_output` (в браузере выбран динамик `YaGPT_Browser_Output`).
-4. Core записывает `yagpt_voice_output.monitor` через `parec`, ждёт начало речи (порог RMS), собирает ответ и завершает запись после 1,2 с тишины.
+4. Core параллельно с воспроизведением вопроса запускает захват `yagpt_voice_output.monitor` через `parec`, отбрасывает кадры старше 120 мс, ждёт начало речи (порог RMS), собирает ответ и завершает запись после 1,2 с тишины. Перед ходом проверяет потоки выделенного Chromium-профиля в PulseAudio/PipeWire: переводит source-output на `yagpt_voice_input_mic` (или monitor), sink-input на `yagpt_voice_output`, снимает mute только с этих потоков; если активного захвата браузера нет — сразу возвращает `voice_bridge_unavailable`.
 5. Ответ WAV 16 кГц возвращается станции и воспроизводится.
 
 Один оборот — один запрос: мост полудуплексный, перебивание и постоянный диалог не реализованы. Пока ChatGPT молчит больше 30 с, возвращается `voice_bridge_timeout`. Вход в аккаунт и выбор голоса остаются в официальном браузере; cookies и сессии не экспортируются и не сохраняются Core.
@@ -37,11 +37,11 @@ bash scripts/browser-voice-audio.py prepare
 bash scripts/browser-voice-audio.py status
 ```
 
-`prepare` создаёт только два null-sink модуля и не меняет устройства по умолчанию. `remove` удаляет только свои модули.
+`prepare` создаёт два null-sink модуля (`yagpt_voice_input`, `yagpt_voice_output`) и `module-remap-source` `yagpt_voice_input_mic` (обычный микрофон, видимый Chromium; monitor-источники браузеры часто скрывают). Устройства по умолчанию не меняются; `remove` удаляет только свои модули.
 
 В Chrome откройте официальный ChatGPT Voice и выберите:
 
-- микрофон: `YaGPT_Browser_Input.monitor`;
+- микрофон: `YaGPT_Browser_Microphone` (или `YaGPT_Browser_Input.monitor`, если remap недоступен);
 - динамик: `YaGPT_Browser_Output`.
 
 Core должен быть запущен с `YAGPT_VOICE_BRIDGE=1` и смонтированными PulseAudio-сокетом и cookie (см. `compose.yaml`). Проверка:
@@ -77,4 +77,4 @@ python3 scripts/browser-voice-audio.py prepare
 sh scripts/browser-voice-open.sh https://chatgpt.com/
 ```
 
-По сравнению с [Alisa-ChatGPT-voice-assistant](https://github.com/rison1337/Alisa-ChatGPT-voice-assistant) наш мост не патчит Quasar/VQE, не автоматизирует вход и не читает cookies; он использует официальный браузерный Voice по подписке и виртуальные sinks. Free/Plus на живом аккаунте проверены авторами Alisa Voice; наш мост проверялся синтетическим тоном.
+Из [Alisa-ChatGPT-voice-assistant](https://github.com/rison1337/Alisa-ChatGPT-voice-assistant) перенесены: отдельный remap-source для микрофона, маршрутизация и снятие mute у потоков выделенного Chromium-профиля, параллельный захват ответа во время вопроса и отбрасывание устаревших кадров >120 мс. Не переносились патчи Quasar/VQE, SSH-аудиотап станции и автоматизация входа/управления браузером; cookies не читаются. Free/Plus на живом аккаунте проверены авторами Alisa Voice; наш мост проверялся синтетическим тоном.
