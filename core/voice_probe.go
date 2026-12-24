@@ -33,7 +33,7 @@ func (s *core) voiceBridgeProbe(w http.ResponseWriter, r *http.Request) {
 			out["input_source"] = route.Source
 		}
 		if err != nil {
-			out["route_error"] = err.Error()
+			out["route_error"] = safeBridgeError(err)
 		}
 		active, _ := out["browser_capture"].(bool)
 		out["ok"] = route.OK && active

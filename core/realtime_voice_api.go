@@ -237,7 +237,7 @@ func (v *realtimeVoice) Exchange(ctx context.Context, wav []byte) ([]byte, error
 			return encodePCMWAV(reply, bridgeRate), nil
 		case "error":
 			if ev.Error != nil {
-				log.Printf("realtime api error: code=%q type=%q", ev.Error.Code, ev.Error.Type)
+				log.Printf("realtime api error: code=%q type=%q", sanitizeVoiceText(ev.Error.Code), sanitizeVoiceText(ev.Error.Type))
 				if ev.Error.Code == "invalid_api_key" {
 					return nil, errRealtimeNotConfigured
 				}

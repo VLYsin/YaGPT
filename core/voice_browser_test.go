@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -66,5 +67,17 @@ func TestPrepareBrowserAudioMutedInputSource(t *testing.T) {
 	}
 	if _, err := b.prepareBrowserAudioWith(context.Background(), run, map[int]bool{123: true}); err == nil {
 		t.Fatal("expected muted virtual source error")
+	}
+}
+
+func TestSafeBridgeError(t *testing.T) {
+	if got := safeBridgeError(nil); got != "" {
+		t.Fatalf("nil error became %q", got)
+	}
+	if got := safeBridgeError(errors.New("voice bridge: виртуальный микрофон заглушён")); got != "voice bridge: виртуальный микрофон заглушён" {
+		t.Fatalf("own label lost: %q", got)
+	}
+	if got := safeBridgeError(errors.New("Connection failure: Connection refused (raw pactl stderr)")); got != "voice bridge: audio device operation failed" {
+		t.Fatalf("raw stderr leaked: %q", got)
 	}
 }

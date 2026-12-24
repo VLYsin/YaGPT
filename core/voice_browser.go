@@ -221,7 +221,20 @@ func (b *voiceBridge) browserStatus(ctx context.Context) map[string]any {
 	active, err := b.prepareBrowserAudio(ctx)
 	out["browser_capture"] = active
 	if err != nil {
-		out["browser_error"] = err.Error()
+		out["browser_error"] = safeBridgeError(err)
 	}
 	return out
+}
+
+// safeBridgeError exposes only our own constant labels (with the "voice bridge: "
+// prefix); raw pactl stderr and unexpected errors never leave the process.
+func safeBridgeError(err error) string {
+	if err == nil {
+		return ""
+	}
+	msg := err.Error()
+	if strings.HasPrefix(msg, "voice bridge: ") && len(msg) <= 160 {
+		return msg
+	}
+	return "voice bridge: audio device operation failed"
 }
