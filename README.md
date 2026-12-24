@@ -31,6 +31,24 @@ YaGPT is a local voice-assistant platform made of two parts: a server **Core** a
 2. The core recognises and routes the request (voice provider, alarm, note, weather, radio, Home Assistant), runs tools and returns audio or a command.
 3. The client plays the answer, shows the phase on the clock display and reacts to buttons.
 
+### Minimal system requirements
+
+**Server (Core)**
+
+- OS: Linux x86_64 or ARM64 with Docker Engine 20+ and Docker Compose v2 (or Go 1.26 to build and run from source).
+- CPU: 1 vCPU; RAM: 128 MiB for the core container (configured limit); disk: ~50 MB for the Docker image plus space for `state/` and build cache.
+- Network: loopback ports `18780` (admin) and `1455` (OAuth callback), LAN access to the station HTTPS port `18781` (`YAGPT_DEVICE_LISTEN`).
+- Optional: PulseAudio socket for the ChatGPT Voice bridge, and provider keys (Gemini Live / ChatGPT Voice); mock mode works without any keys.
+
+**Station (Client)**
+
+- Hardware: **Yandex Station Mini 2, model YA00020** (ARM64 Linux) — the client is made for this model.
+- Runtime: Linux aarch64 with ALSA/PDM audio and `/dev/input` buttons; Go 1.26 is needed only for cross-compiling.
+- Footprint: static CGO-disabled binaries (station daemon is ~7 MB); configuration, state and logs are stored on the station.
+- Network: HTTPS access to the core device port `18781`.
+
+**Web UI**: any modern browser at `http://127.0.0.1:18780/ui/`.
+
 ### Navigation
 
 | Block | Description | README |
@@ -40,6 +58,7 @@ YaGPT is a local voice-assistant platform made of two parts: a server **Core** a
 | Documentation | Detailed technical notes for the core and the station | [core/docs/](core/docs/) |
 
 - [About the product](#about-the-product)
+- [Minimal system requirements](#minimal-system-requirements)
 - [Repository structure](#repository-structure)
 - [Core (server)](#core-server)
 - [Client (station)](#client-station)
@@ -166,6 +185,24 @@ YaGPT — локальная платформа голосового ассис�
 2. Ядро распознаёт запрос и выбирает действие (голосовой провайдер, будильник, заметка, погода, радио, Home Assistant), выполняет инструмент и возвращает аудио или команду.
 3. Клиент воспроизводит ответ, показывает фазу на дисплее часов и реагирует на кнопки.
 
+### Минимальные системные требования
+
+**Сервер (ядро)**
+
+- ОС: Linux x86_64 или ARM64 с Docker Engine 20+ и Docker Compose v2 (или Go 1.26 для сборки и запуска из исходников).
+- Процессор: 1 vCPU; память: 128 МиБ для контейнера ядра (лимит в конфигурации); диск: ~50 МБ под Docker-образ плюс место под `state/` и кэш сборки.
+- Сеть: loopback-порты `18780` (админ-API) и `1455` (OAuth callback), доступ из LAN к HTTPS-порту станции `18781` (`YAGPT_DEVICE_LISTEN`).
+- Опционально: сокет PulseAudio для моста ChatGPT Voice и ключи провайдеров (Gemini Live / ChatGPT Voice); mock-режим работает вообще без ключей.
+
+**Станция (клиент)**
+
+- Железо: **Яндекс Станция Мини 2, модель YA00020** (ARM64 Linux) — клиент сделан для этой модели.
+- Среда: Linux aarch64 с аудио ALSA/PDM и кнопками `/dev/input`; Go 1.26 нужен только для кросс-компиляции.
+- Занимаемое место: статические бинарники без CGO (демон станции ~7 МБ); конфигурация, состояние и логи хранятся на станции.
+- Сеть: HTTPS-доступ к порту устройства в ядре `18781`.
+
+**Web UI**: любой современный браузер по адресу `http://127.0.0.1:18780/ui/`.
+
 ### Навигация
 
 | Блок | Описание | README |
@@ -175,6 +212,7 @@ YaGPT — локальная платформа голосового ассис�
 | Документация | Подробные технические заметки по ядру и станции | [core/docs/](core/docs/) |
 
 - [О продукте](#о-продукте)
+- [Минимальные системные требования](#минимальные-системные-требования)
 - [Структура репозитория](#структура-репозитория)
 - [Ядро (сервер)](#ядро-сервер)
 - [Клиент (станция)](#клиент-станция)

@@ -7,7 +7,7 @@
 <a id="english"></a>
 ## English
 
-YaGPT Client is the station side of the platform for Yandex Station Mini 2 (ARM64 Linux): station daemon, clock display, buttons, wake router and station scripts.
+YaGPT Client is the station side of the platform for **Yandex Station Mini 2, model YA00020** (ARM64 Linux): station daemon, clock display, buttons, wake router and station scripts.
 
 ### Contents
 
@@ -60,7 +60,7 @@ MIT License — see [LICENSE](../LICENSE).
 <a id="russian"></a>
 ## Русский
 
-YaGPT Client — клиентская часть платформы для Станции Мини 2 (ARM64 Linux): демон станции, дисплей часов, кнопки, wake-роутер и скрипты станции.
+YaGPT Client — клиентская часть платформы для **Станции Мини 2, модель YA00020** (ARM64 Linux): демон станции, дисплей часов, кнопки, wake-роутер и скрипты станции.
 
 **Язык:** [English](#english) · [Русский](#russian)
 
