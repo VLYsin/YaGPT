@@ -26,23 +26,29 @@ Two protocols are central:
 
 ### Our Go roadmap (phased)
 
-**Phase 1 — protocol foundations (implemented now):**
-- `client/internal/esphomeapi` — dependency-free Go implementation of the ESPHome Native API framing and protobuf wire subset for the voice-assistant satellite: Hello, DeviceInfo, Ping, ListEntities, SubscribeVoiceAssistant, VoiceAssistantRequest/Response, Audio, EventResponse, Announce, Disconnect, with callbacks and tests;
-- `client/cmd/station-esphome` — runnable plaintext ESPHome API server (`-listen :6053`, name/MAC/model flags) that logs voice-assistant events;
-- `client/internal/sendspin` — pure-Go Sendspin primitives: Curve25519 identity load/save, Sentinel PSK and `psk_id`, JSON message envelope and typed messages (`client/hello`, `player@v1_support`, `stream/start`, time sync, etc.), binary message split, fragmentation reassembly and audio chunk parsing;
-- unit tests for frames, protobuf codecs, handshake flow, identity, PSK, messages, binary chunks and fragments.
+**Phase 1 — protocol foundations (done):**
+- `client/internal/esphomeapi` — dependency-free Go ESPHome Native API framing/protobuf wire subset and voice-assistant server;
+- `client/internal/sendspin` — pure-Go Sendspin identity, Sentinel PSK, JSON messages, binary framing and audio chunk parsing;
+- unit tests for frames, codecs, handshake, identity, PSK, messages and fragments.
 
-**Phase 2 — ESPHome satellite wiring:** connect the API server to station microphone capture (PDM/VAD/wake) and playback (GStreamer/ALSA), add Noise encryption for ESPHome API, Arduino/ESPHome-compatible entity set and Home Assistant validation.
+**Phase 2 — ESPHome satellite wiring and Noise (done):**
+- Noise_NNpsk0 encryption in `esphomeapi` (ESPHome API encryption): frames with indicator `0x01` + big-endian uint16 length, client hello/server hello exchange, `NoiseAPIInit` prologue, PSK from a base64 32-byte key, encrypted data frames carrying uint16 message type + uint16 length inside AEAD, handshake reject on MAC failure;
+- `client/internal/esphomevoice`: Voice Assistant pipeline state machine — wake trigger sends `VoiceAssistantRequest{start:true}`, microphone PCM (16 kHz mono s16le) streams as `VoiceAssistantAudio`, `STT_VAD_END` stops capture, TTS PCM from Home Assistant plays through the speaker, `TTS_END`/`RUN_END` close playback, announce is acknowledged with success=false (no local announcement TTS yet);
+- `CommandAudio`: arecord/aplay defaults for 16 kHz mono s16le with configurable `-capture-cmd`/`-play-cmd`;
+- `client/cmd/station-esphome` now supports plaintext and Noise (`-api-key`), audio commands and manual trigger (SIGUSR1 or `-trigger-stdin`);
+- tests: Noise handshake, encrypted messages, wrong-key rejection, satellite pipeline with fake audio and a TCP API client.
 
-**Phase 3 — Sendspin transport and player:** WebSocket transport, Noise `KKpsk2` handshake (Sentinel/pairing PSK), encrypted binary transport, clock filter, `server/activate` and `player@v1` state, stream lifecycle, PCM/FLAC decoding and output through the station player.
+**Phase 3 — Sendspin transport and player (next):** WebSocket transport, Noise `KKpsk2` handshake (Sentinel/pairing PSK), encrypted binary transport, clock filter, `server/activate` and `player@v1` state, stream lifecycle, PCM/FLAC decoding and output through the station player.
 
-**Phase 4 — integration and hardware tests:** mDNS discovery, Music Assistant pairing UI, coexistence with AirPlay/bt-proxy/voice arbitration, real Station Mini 2 tests and docs.
+**Phase 4 — integration and hardware tests:** mDNS discovery, Music Assistant pairing UI, local wake-word trigger for the ESPHome satellite, coexistence with AirPlay/bt-proxy, real Station Mini 2 tests.
 
-### Status and limitations (phase 1)
+### Status and limitations (phase 2)
 
-- No audio is captured or played yet by `station-esphome`; it is a protocol server for development and HA connectivity experiments.
-- ESPHome API is plaintext only (no Noise yet). Sendspin transport (WebSocket/Noise/clock sync) is not connected yet; only wire primitives are implemented and unit-tested.
-- Nothing was installed or run on the station; all packages build and pass tests on the development PC (`go test ./...`, `CGO_ENABLED=0` ARM64 cross-build works).
+- ESPHome API server implements plaintext and Noise encryption for the voice-assistant subset; it was tested with our own Noise client (equivalent to aioesphomeapi flow), not yet with a real Home Assistant instance.
+- `station-esphome` streams microphone PCM and plays TTS PCM through arecord/aplay commands by default; actual ALSA device names on Mini 2 and the exact HA TTS audio format need hardware validation.
+- Manual trigger only (SIGUSR1 / stdin); local wake-word integration with the YaGPT station client is phase 4.
+- Sendspin transport (WebSocket/Noise/clock sync/playback) is still phase 3; only wire primitives exist.
+- Nothing was installed or run on the station; all code was built and unit-tested locally (`go test ./...`, ARM64 `CGO_ENABLED=0` builds).
 
 <a id="russian"></a>
 ## Русский
@@ -68,20 +74,26 @@ Two protocols are central:
 
 ### Наш Go-план (поэтапно)
 
-**Фаза 1 — протокольный фундамент (сделано сейчас):**
-- `client/internal/esphomeapi` — Go-реализация без зависимостей: фрейминг ESPHome Native API и нужное подмножество protobuf для голосового спутника: Hello, DeviceInfo, Ping, ListEntities, SubscribeVoiceAssistant, VoiceAssistantRequest/Response, Audio, EventResponse, Announce, Disconnect + колбэки и тесты;
-- `client/cmd/station-esphome` — запускаемый plaintext-сервер ESPHome API (`-listen :6053`, флаги имени/MAC/модели), логирует события voice assistant;
-- `client/internal/sendspin` — чистые Go-примитивы Sendspin: сохранение/загрузка Curve25519-идентичности, Sentinel PSK и `psk_id`, JSON-конверт и типизированные сообщения (`client/hello`, `player@v1_support`, `stream/start`, синхронизация времени и др.), разбор бинарных сообщений, сборка фрагментов и разбор аудио-чанков;
-- юнит-тесты фреймов, protobuf-кодеков, рукопожатия, идентичности, PSK, сообщений, бинарных чанков и фрагментов.
+**Фаза 1 — протокольный фундамент (сделано):**
+- `client/internal/esphomeapi` — Go-реализация без зависимостей: фрейминг ESPHome Native API и нужное подмножество protobuf для голосового спутника + сервер voice assistant;
+- `client/internal/sendspin` — чистые Go-примитивы Sendspin: идентичность Curve25519, Sentinel PSK, JSON-сообщения, бинарный фрейминг и разбор аудио-чанков;
+- юнит-тесты фреймов, кодеков, рукопожатия, идентичности, PSK, сообщений и фрагментов.
 
-**Фаза 2 — подключение ESPHome-спутника:** связать API-сервер с захватом микрофона станции (PDM/VAD/wake) и воспроизведением (GStreamer/ALSA), добавить Noise-шифрование ESPHome API, набор сущностей и проверку в Home Assistant.
+**Фаза 2 — подключение ESPHome-спутника и Noise (сделано):**
+- Noise_NNpsk0-шифрование в `esphomeapi` (ESPHome API encryption): фреймы с индикатором `0x01` + uint16 длина big-endian, обмен client hello/server hello, prologue `NoiseAPIInit`, PSK из base64 32-байтного ключа, шифрованные data-фреймы с uint16 типом + uint16 длиной внутри AEAD, отклонение рукопожатия при неверном MAC;
+- `client/internal/esphomevoice`: автомат Voice Assistant — триггер отправляет `VoiceAssistantRequest{start:true}`, PCM микрофона (16 кГц моно s16le) идёт как `VoiceAssistantAudio`, `STT_VAD_END` останавливает захват, TTS PCM от Home Assistant проигрывается через динамик, `TTS_END`/`RUN_END` закрывают воспроизведение, announce подтверждается success=false (локального TTS объявлений пока нет);
+- `CommandAudio`: команды по умолчанию arecord/aplay для 16 кГц моно s16le с настройкой `-capture-cmd`/`-play-cmd`;
+- `client/cmd/station-esphome` теперь поддерживает plaintext и Noise (`-api-key`), аудиокоманды и ручной триггер (SIGUSR1 или `-trigger-stdin`);
+- тесты: Noise-рукопожатие, шифрованные сообщения, отказ при неверном ключе, конвейер спутника с фейковым аудио и TCP-клиентом.
 
-**Фаза 3 — транспорт и плеер Sendspin:** WebSocket-транспорт, Noise `KKpsk2` (Sentinel/парный PSK), шифрованный бинарный транспорт, фильтр часов, `server/activate` и состояние `player@v1`, жизненный цикл потока, декодирование PCM/FLAC и вывод через плеер станции.
+**Фаза 3 — транспорт и плеер Sendspin (следующая):** WebSocket-транспорт, Noise `KKpsk2` (Sentinel/парный PSK), шифрованный бинарный транспорт, фильтр часов, `server/activate` и состояние `player@v1`, жизненный цикл потока, декодирование PCM/FLAC и вывод через плеер станции.
 
-**Фаза 4 — интеграция и проверка на железе:** mDNS-обнаружение, UI сопряжения Music Assistant, сосуществование с AirPlay/bt-proxy/голосовым арбитражем, реальные тесты на Станции Мини 2 и документация.
+**Фаза 4 — интеграция и проверка на железе:** mDNS-обнаружение, UI сопряжения Music Assistant, локальный wake-триггер для ESPHome-спутника, сосуществование с AirPlay/bt-proxy, реальные тесты на Станции Мини 2.
 
-### Статус и ограничения (фаза 1)
+### Статус и ограничения (фаза 2)
 
-- `station-esphome` пока не захватывает и не воспроизводит звук — это протокольный сервер для разработки и экспериментов с подключением HA.
-- ESPHome API только plaintext (Noise ещё нет). Транспорт Sendspin (WebSocket/Noise/синхронизация часов) ещё не подключён; реализованы и покрыты тестами только протокольные примитивы.
-- На станции ничего не устанавливалось и не запускалось; все пакеты собираются и проходят тесты на ПК (`go test ./...`, кросс-сборка ARM64 с `CGO_ENABLED=0` проходит).
+- Сервер ESPHome API реализует plaintext и Noise-шифрование для подмножества voice assistant; проверен своим Noise-клиентом (эквивалент потока aioesphomeapi), с реальным Home Assistant ещё не проверялся.
+- `station-esphome` транслирует PCM микрофона и проигрывает TTS PCM через команды arecord/aplay по умолчанию; реальные имена ALSA-устройств на Мини 2 и точный формат TTS-аудио HA требуют проверки на железе.
+- Триггер пока ручной (SIGUSR1 / stdin); интеграция с локальным wake-словом клиента YaGPT — фаза 4.
+- Транспорт Sendspin (WebSocket/Noise/синхронизация часов/воспроизведение) — ещё фаза 3; есть только протокольные примитивы.
+- На станции ничего не устанавливалось и не запускалось; весь код собран и покрыт тестами локально (`go test ./...`, ARM64-сборки с `CGO_ENABLED=0`).

@@ -42,6 +42,8 @@ const (
 	VoiceEventIntentEnd    uint32 = 6
 	VoiceEventTTSStart     uint32 = 7
 	VoiceEventTTSEnd       uint32 = 8
+	VoiceEventSTTVADStart  uint32 = 11
+	VoiceEventSTTVADEnd    uint32 = 12
 	VoiceEventTTSStreamBeg uint32 = 98
 	VoiceEventTTSStreamEnd uint32 = 99
 )

@@ -28,6 +28,8 @@ type Config struct {
 	ProjectVersion  string
 	SuggestedArea   string
 	VoiceFeatures   uint32
+	// EncryptionKey enables Noise_NNpsk0 encryption when set to 32 bytes.
+	EncryptionKey []byte
 }
 
 func (c Config) withDefaults() Config {
@@ -108,14 +110,23 @@ func (s *Server) HandleConn(ctx context.Context, conn net.Conn) error {
 		}
 	}()
 
-	sess := &Session{conn: conn}
-	br := bufio.NewReader(conn)
+	var tr frameTransport
+	if len(s.cfg.EncryptionKey) > 0 {
+		nt, err := acceptNoise(conn, bufio.NewReader(conn), s.cfg)
+		if err != nil {
+			return err
+		}
+		tr = nt
+	} else {
+		tr = &plainTransport{conn: conn, r: bufio.NewReader(conn)}
+	}
+	sess := &Session{tr: tr}
 	helloDone := false
 	subscribed := false
 	flags := uint32(0)
 	_ = subscribed
 	for {
-		typ, payload, err := ReadFrame(br)
+		typ, payload, err := tr.Recv()
 		if err != nil {
 			return err
 		}
@@ -221,15 +232,15 @@ func (s *Server) HandleConn(ctx context.Context, conn net.Conn) error {
 
 // Session is one connected ESPHome API client.
 type Session struct {
-	conn net.Conn
-	mu   sync.Mutex
+	tr frameTransport
+	mu sync.Mutex
 }
 
 // SendRaw writes one frame to the client.
 func (s *Session) SendRaw(msgType uint32, payload []byte) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return WriteFrame(s.conn, msgType, payload)
+	return s.tr.Send(msgType, payload)
 }
 
 // SendVoiceAssistantRequest asks Home Assistant to start or stop a voice pipeline.
@@ -254,8 +265,5 @@ func (s *Session) SendAnnounceFinished(success bool) error {
 
 // SetReadDeadline is a helper for tests and callers that enforce timeouts.
 func (s *Session) SetReadDeadline(t time.Time) error {
-	if c, ok := s.conn.(interface{ SetReadDeadline(time.Time) error }); ok {
-		return c.SetReadDeadline(t)
-	}
-	return nil
+	return s.tr.SetReadDeadline(t)
 }

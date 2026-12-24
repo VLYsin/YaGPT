@@ -54,6 +54,7 @@ The AirPlay receiver and its PCM helper are built from the unmodified upstream m
 ## Protocol specifications
 
 - **ESPHome Native API** (ESPHome / Home Assistant, https://esphome.io): message IDs and protobuf field numbers in `client/internal/esphomeapi` follow `esphome/components/api/api.proto`. No ESPHome source code is bundled; the Go implementation is original.
+- **Noise transport** in `client/internal/esphomeapi` uses `github.com/flynn/noise` v1.1.0 (BSD-3-Clause, Copyright (c) 2015 Prime Directive, Inc.).
 - **Sendspin protocol** (https://github.com/Sendspin/spec): specification published under the Community Specification License 1.0. `client/internal/sendspin` is an original Go implementation of Sendspin wire primitives (identity, PSK, messages, binary framing).
 - **Pulsar** (https://github.com/Morvex885/pulsar, AGPL-3.0) was analyzed as a design reference for the Home Assistant ESPHome satellite and Sendspin ideas; no Pulsar code is bundled or copied.
 

@@ -1,12 +1,13 @@
-// Command station-esphome serves a minimal ESPHome Native API endpoint for
-// Home Assistant (plaintext, phase 1 protocol foundation).
+// Command station-esphome serves the ESPHome Native API (plaintext or Noise)
+// and bridges Home Assistant Voice Assistant pipelines to station audio.
 //
-// Voice audio capture and TTS playback are not wired yet: the server answers
-// Hello/DeviceInfo/Ping/ListEntities and accepts Voice Assistant subscriptions,
-// audio and announce messages, logging them. See client/docs/pulsar.md.
+// Audio commands default to arecord/aplay at 16 kHz mono s16le; override with
+// -capture-cmd / -play-cmd. Trigger a pipeline with SIGUSR1 or (with
+// -trigger-stdin) a line on stdin. See client/docs/pulsar.md.
 package main
 
 import (
+	"bufio"
 	"context"
 	"flag"
 	"log"
@@ -16,6 +17,7 @@ import (
 	"syscall"
 
 	"yagpt-client/internal/esphomeapi"
+	"yagpt-client/internal/esphomevoice"
 )
 
 func main() {
@@ -24,37 +26,75 @@ func main() {
 	friendly := flag.String("friendly-name", "YaGPT Station", "friendly name")
 	mac := flag.String("mac", "", "MAC address, e.g. AA:BB:CC:DD:EE:FF")
 	model := flag.String("model", "Yandex Station Mini 2 (YA00020)", "device model")
-	suggested := flag.String("area", "", "suggested area")
+	area := flag.String("area", "", "suggested area")
+	apiKey := flag.String("api-key", "", "ESPHome API encryption key (base64, 32 bytes); empty = plaintext")
+	captureCmd := flag.String("capture-cmd", "", "microphone capture command (raw 16 kHz mono s16le)")
+	playCmd := flag.String("play-cmd", "", "TTS playback command (raw 16 kHz mono s16le on stdin)")
+	triggerStdin := flag.Bool("trigger-stdin", false, "trigger a voice pipeline on each stdin line")
 	flag.Parse()
 	log.SetFlags(log.LstdFlags | log.LUTC)
 
+	audio := esphomevoice.DefaultCommandAudio()
+	if *captureCmd != "" {
+		audio.CaptureCommand = esphomevoice.ParseCommand(*captureCmd)
+	}
+	if *playCmd != "" {
+		audio.PlaybackCommand = esphomevoice.ParseCommand(*playCmd)
+	}
+	sat := esphomevoice.New(&audio, log.Printf)
+	cfg := esphomeapi.Config{
+		Name:          *name,
+		FriendlyName:  *friendly,
+		MACAddress:    *mac,
+		Model:         *model,
+		SuggestedArea: *area,
+	}
+	if *apiKey != "" {
+		key, err := esphomeapi.ParseEncryptionKey(*apiKey)
+		if err != nil {
+			log.Fatal(err)
+		}
+		cfg.EncryptionKey = key
+	}
+	srv := esphomeapi.NewServer(cfg, sat.Callbacks())
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	ln, err := net.Listen("tcp", *listen)
 	if err != nil {
 		log.Fatal(err)
 	}
-	srv := esphomeapi.NewServer(esphomeapi.Config{
-		Name:          *name,
-		FriendlyName:  *friendly,
-		MACAddress:    *mac,
-		Model:         *model,
-		SuggestedArea: *suggested,
-	}, esphomeapi.Callbacks{
-		OnVoiceAssistantSubscribe: func(s *esphomeapi.Session, sub bool, flags uint32) {
-			log.Printf("voice assistant subscribe=%t flags=%d", sub, flags)
-		},
-		OnVoiceAssistantAudio: func(s *esphomeapi.Session, data []byte, end bool) {
-			log.Printf("voice assistant audio: %d bytes end=%t (playback not wired in phase 1)", len(data), end)
-		},
-		OnVoiceAssistantEvent: func(s *esphomeapi.Session, ev esphomeapi.VoiceAssistantEventResponse) {
-			log.Printf("voice assistant event=%d data=%v", ev.EventType, ev.Data)
-		},
-		OnVoiceAssistantAnnounce: func(s *esphomeapi.Session, req esphomeapi.VoiceAssistantAnnounceRequest) {
-			log.Printf("voice assistant announce: %q", req.Text)
-		},
-	})
-	log.Printf("ESPHOME_API_READY addr=%s name=%s", ln.Addr(), *name)
+
+	trigger := func() {
+		if err := sat.Trigger(ctx, "wake"); err != nil {
+			log.Printf("trigger: %v", err)
+			return
+		}
+	}
+	usr1 := make(chan os.Signal, 1)
+	signal.Notify(usr1, syscall.SIGUSR1)
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-usr1:
+				trigger()
+			}
+		}
+	}()
+	if *triggerStdin {
+		go func() {
+			sc := bufio.NewScanner(os.Stdin)
+			for sc.Scan() {
+				trigger()
+			}
+		}()
+	}
+	go func() {
+		<-ctx.Done()
+		sat.Stop()
+	}()
+	log.Printf("ESPHOME_API_READY addr=%s name=%s encryption=%t", ln.Addr(), cfg.Name, len(cfg.EncryptionKey) > 0)
 	if err := srv.Serve(ctx, ln); err != nil {
 		log.Fatal(err)
 	}

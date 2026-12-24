@@ -25,9 +25,10 @@ YaGPT Client is the station side of the platform for **Yandex Station Mini 2, mo
 - `cmd/wake-router` — wake event routing and display phases.
 - `cmd/tap-fixture-recv` — test fixture receiver for audio tap.
 - `cmd/station-airplay` — Go AirPlay 2 audio receiver for the station (embeds station-airplay, packaged with the native PCM helper).
-- `cmd/station-esphome` — ESPHome Native API server for Home Assistant voice assistant (phase 1: protocol only, plaintext).
+- `cmd/station-esphome` — ESPHome Native API voice satellite for Home Assistant (phase 2: plaintext/Noise, mic capture and TTS playback bridge).
 - `internal/wakediag` — wake diagnostics.
-- `internal/esphomeapi` — ESPHome Native API framing, protobuf codec and voice-assistant server (phase 1).
+- `internal/esphomeapi` — ESPHome Native API framing, protobuf codec, voice-assistant server and Noise_NNpsk0 encryption (phase 2).
+- `internal/esphomevoice` — Voice Assistant satellite state machine, capture/TTS playback bridge and command-based audio (phase 2).
 - `internal/sendspin` — Sendspin protocol primitives: identity, Sentinel PSK, JSON messages, binary frames and audio chunks (phase 1).
 - `station/` — init scripts and station service scripts.
 - `scripts/` — station lab and service scripts.
@@ -62,9 +63,9 @@ Device configuration and state (`/data/opt/etc/yagpt-client/config.json` and nei
 
 `btproxy/` bundles the upstream bt-proxy (static ARMv7 Rust binary, CC-BY-4.0) with `bus.conf`, `S55zbtproxy` and our `install.sh`/`uninstall.sh`. It moves `bluetoothd`/`bluealsa` to a private D-Bus bus and exposes MPRIS players on the station to the stock Alice/`maind` as connected Bluetooth devices. Install on the station as root from the copied `client/btproxy/` directory: `./install.sh --yes`, then reboot; rollback: `./uninstall.sh --yes` and reboot. Requirements: root, firmware BlueZ/bluealsa stack, D-Bus. Details, verification and gotchas: [docs/bt-proxy.md](docs/bt-proxy.md); licenses: [licenses/btproxy/](licenses/btproxy/) and [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
 
-### Home Assistant ESPHome & Sendspin foundations (phase 1)
+### Home Assistant ESPHome & Sendspin foundation (phase 2)
 
-Go foundation for both features of Pulsar-style integration: `internal/esphomeapi` implements the ESPHome Native API framing/protobuf subset and a voice-assistant server; `internal/sendspin` implements Sendspin identity, Sentinel PSK, JSON messages, binary framing and audio chunk parsing. Run the ESPHome API server for development (plaintext, no audio yet): `go run ./cmd/station-esphome -listen :6053 -name yagpt-station -mac AA:BB:CC:DD:EE:FF`. Plan, analysis and limitations: [docs/pulsar.md](docs/pulsar.md).
+`internal/esphomeapi` implements the ESPHome Native API framing/protobuf subset, voice-assistant server and Noise_NNpsk0 encryption (plaintext or base64 32-byte API key). `internal/esphomevoice` is the satellite pipeline: wake trigger -> VoiceAssistantRequest, microphone PCM streaming, STT_VAD_END stop, TTS PCM playback, event handling. `internal/sendspin` still provides Sendspin wire primitives (phase 3 adds transport/playback). Run the satellite: `go run ./cmd/station-esphome -listen :6053 -name yagpt-station -mac AA:BB:CC:DD:EE:FF` (add `-api-key <base64>` for Noise, `-capture-cmd`/`-play-cmd` to override arecord/aplay; trigger with SIGUSR1 or `-trigger-stdin`). Plan, analysis and limitations: [docs/pulsar.md](docs/pulsar.md).
 
 ### License
 
@@ -103,9 +104,10 @@ YaGPT Client — клиентская часть платформы для **С�
 - `cmd/wake-router` — маршрутизация wake-событий и фаз индикации.
 - `cmd/tap-fixture-recv` — тестовый приёмник аудио-фикстуры.
 - `cmd/station-airplay` — Go-приёмник AirPlay 2 для станции (встраивает station-airplay, упакован с нативным PCM-хелпером).
-- `cmd/station-esphome` — сервер ESPHome Native API для голосового ассистента Home Assistant (фаза 1: только протокол, plaintext).
+- `cmd/station-esphome` — голосовой спутник ESPHome Native API для Home Assistant (фаза 2: plaintext/Noise, захват микрофона и воспроизведение TTS).
 - `internal/wakediag` — диагностика wake-событий.
-- `internal/esphomeapi` — фрейминг, protobuf-кодек и сервер voice assistant ESPHome Native API (фаза 1).
+- `internal/esphomeapi` — фрейминг, protobuf-кодек, сервер voice assistant и Noise_NNpsk0-шифрование ESPHome Native API (фаза 2).
+- `internal/esphomevoice` — автомат голосового спутника, мост захвата/TTS и командное аудио (фаза 2).
 - `internal/sendspin` — примитивы протокола Sendspin: идентичность, Sentinel PSK, JSON-сообщения, бинарные кадры и аудио-чанки (фаза 1).
 - `station/` — init-скрипты и служебные скрипты станции.
 - `scripts/` — лабораторные и сервисные скрипты станции.
@@ -140,9 +142,9 @@ VERSION=0.1.0 sh scripts/build-airplay.sh /tmp/yagpt-station-airplay
 
 `btproxy/` содержит upstream bt-proxy (статический ARMv7 Rust-бинарник, CC-BY-4.0), `bus.conf`, `S55zbtproxy` и наши `install.sh`/`uninstall.sh`. Он переводит `bluetoothd`/`bluealsa` на приватную шину D-Bus и показывает MPRIS-плееры станции штатной Алисе/`maind` как подключённые Bluetooth-устройства. Установка на станции от root из скопированного каталога `client/btproxy/`: `./install.sh --yes`, затем перезагрузка; откат: `./uninstall.sh --yes` и перезагрузка. Требования: root, Bluetooth-стек прошивки BlueZ/bluealsa, D-Bus. Подробности, проверка и грабли: [docs/bt-proxy.md](docs/bt-proxy.md); лицензии: [licenses/btproxy/](licenses/btproxy/) и [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
 
-### Основы Home Assistant ESPHome и Sendspin (фаза 1)
+### Основы Home Assistant ESPHome и Sendspin (фаза 2)
 
-Go-фундамент для обоих направлений в стиле Pulsar: `internal/esphomeapi` реализует фрейминг/protobuf-подмножество ESPHome Native API и сервер voice assistant; `internal/sendspin` — идентичность Sendspin, Sentinel PSK, JSON-сообщения, бинарный фрейминг и разбор аудио-чанков. Сервер ESPHome API для разработки (plaintext, звука пока нет): `go run ./cmd/station-esphome -listen :6053 -name yagpt-station -mac AA:BB:CC:DD:EE:FF`. План, анализ и ограничения: [docs/pulsar.md](docs/pulsar.md).
+`internal/esphomeapi` реализует фрейминг/protobuf-подмножество ESPHome Native API, сервер voice assistant и Noise_NNpsk0-шифрование (plaintext или base64 ключ на 32 байта). `internal/esphomevoice` — конвейер спутника: триггер -> VoiceAssistantRequest, поток PCM микрофона, остановка по STT_VAD_END, воспроизведение TTS PCM, обработка событий. `internal/sendspin` пока даёт протокольные примитивы Sendspin (транспорт и воспроизведение — фаза 3). Запуск спутника: `go run ./cmd/station-esphome -listen :6053 -name yagpt-station -mac AA:BB:CC:DD:EE:FF` (добавьте `-api-key <base64>` для Noise, `-capture-cmd`/`-play-cmd` для замены arecord/aplay; триггер — SIGUSR1 или `-trigger-stdin`). План, анализ и ограничения: [docs/pulsar.md](docs/pulsar.md).
 
 ### Лицензия
 
