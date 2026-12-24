@@ -5,7 +5,10 @@
  const show=(id,text)=>{const e=$(id);e.hidden=false;e.textContent=text};
  const fmtTime=t=>new Date(t).toLocaleString("ru-RU",{dateStyle:"short",timeStyle:"short"});
  const zone=()=>Intl.DateTimeFormat().resolvedOptions().timeZone||"UTC";
- let token="",generation=0,controller=null,audioURL=null,ringContext=null,ringTimer=null,lastRows=[];
+ const TOKEN_KEY="yagpt-token";
+ const readToken=()=>{try{return localStorage.getItem(TOKEN_KEY)||""}catch{return ""}};
+ const writeToken=v=>{try{if(v)localStorage.setItem(TOKEN_KEY,v);else localStorage.removeItem(TOKEN_KEY)}catch{}};
+ let token=readToken(),generation=0,controller=null,audioURL=null,ringContext=null,ringTimer=null,lastRows=[];
  let notified=new Set(),pending=new Set(),currentPage="overview";
  const sections=[...document.querySelectorAll(".page")].map(e=>e.id);
  const notify=(text,bad=false)=>{const e=$("notice");if(e){e.hidden=!text;e.textContent=text;e.className=bad?"error":"";e.setAttribute("role",bad?"alert":"status")}const le=$("login-error");if(le){le.hidden=!text||!bad;le.textContent=text||""}};
@@ -64,8 +67,9 @@ function renderPage(){const selected=location.hash.slice(1),id=sections.includes
   if(provider!=="mock"&&provider!==deviceSettings.provider&&!confirm("Передавать следующие голосовые запросы станции провайдеру "+provider+"?"))return;
   await api("/v1/device/settings",{method:"PUT",body:{provider,model,timezone,alarm_tone:$("dev-alarm-tone").value}});await readDevice();notify("Настройки станции сохранены.")});
  async function providers(){const p=await api("/v1/providers");const list=$("provider-list"),sel=$("chat-provider"),old=sel.value;list.replaceChildren();sel.replaceChildren();for(const v of p){const option=node("option",v.id);option.value=v.id;option.disabled=!v.available;sel.append(option);list.append(record(v.id,(v.available?"Доступен":"Не подключён")+" · "+(v.authorization||"Локальный")+" · Модели: "+(v.models||[]).join(", ")))}sel.value=[...sel.options].some(o=>o.value===old&&!o.disabled)?old:"mock"}
- submit("auth-form",async()=>{token=$("auth-token").value.trim();try{await status();await providers()}catch(e){token="";throw e}$("auth-token").value="";$("login-screen").hidden=true;$("app").hidden=false;$("session").hidden=false;notify("Локальная сессия открыта.");openDevice();hydrateUtilityPage()});
- $("logout").onclick=()=>{generation++;token="";for(const a of pending)a.abort();disableRing();if(audioURL)URL.revokeObjectURL(audioURL);location.reload()};
+ async function openSession(){try{await status();await providers()}catch(e){token="";writeToken("");throw e}writeToken(token);$("auth-token").value="";$("login-screen").hidden=true;$("app").hidden=false;$("session").hidden=false;notify("Локальная сессия открыта.");openDevice();hydrateUtilityPage()}
+ submit("auth-form",async()=>{token=$("auth-token").value.trim();await openSession()});
+ $("logout").onclick=()=>{generation++;token="";writeToken("");for(const a of pending)a.abort();disableRing();if(audioURL)URL.revokeObjectURL(audioURL);location.reload()};
  click("refresh-status",status);click("refresh-providers",providers);
  $("chat-provider").onchange=()=>{$("chat-model").value="";$("chat-models").replaceChildren()};
  function renderChatModels(p,d){if($("chat-provider").value!==p)return;$("chat-models").replaceChildren(...d.map(k=>{const o=node("option");o.value=k;return o}));const old=$("chat-model").value.trim();if(d.length&&!d.includes(old))$("chat-model").value=d[0]}
@@ -250,4 +254,5 @@ click("voice-integrations-read",async()=>{const [v,a,b]=await Promise.all([api("
   return record(p.id,[p.active?"Активен":"Не активен",p.key_file_present?"Файл ключа есть":"Файла ключа нет",p.restart_required?"Ожидает перезапуска":"",p.editable?"":"Только чтение: "+(p.models||[]).join(", ")].filter(Boolean).join(" · "),actions)}))}
  click("preset-read",presetList);
 
+ if(token)(async()=>{try{await openSession()}catch(e){notify(msg(e),true)}})();
 })();
