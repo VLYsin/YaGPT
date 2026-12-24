@@ -66,3 +66,15 @@ YAGPT_VOICE_BRIDGE=1 YAGPT_VOICE_BRIDGE_LIVE_TEST=1 go test -run TestVoiceBridge
 - Слова «поставь таймер», «который час» и т. п. теперь обрабатывает ChatGPT Voice как обычный разговор. Локальные команды станции (`/v1/commands`) и текстовый чат Web UI по-прежнему работают по тексту, но голосовой путь больше не запускает локальные действия устройства.
 - `POST /v1/stt` и `POST /v1/tts` возвращают `410 voice_disabled`. Задание станции `say` (синтез текста) больше не поддерживается.
 - Мост требует, чтобы браузер с ChatGPT Voice был открыт и выбраны виртуальные устройства. Автоматический wake, AEC и потоковый диалог не входят в этот этап.
+
+
+## Изолированный браузер (как в Alisa Voice)
+
+Скрипт `scripts/browser-voice-open.sh` запускает Chromium/Chrome с отдельным профилем и переменными `PULSE_SOURCE`/`PULSE_SINK`, указывающими на `yagpt_voice_input`/`yagpt_voice_output`. Глобальные устройства ввода/вывода и cookies других профилей не меняются; вход и голосовой режим выполняются вручную в официальном интерфейсе ChatGPT. Профиль хранится в `~/.local/state/yagpt/chatgpt-voice-profile` (или `YAGPT_VOICE_PROFILE`).
+
+```sh
+python3 scripts/browser-voice-audio.py prepare
+sh scripts/browser-voice-open.sh https://chatgpt.com/
+```
+
+По сравнению с [Alisa-ChatGPT-voice-assistant](https://github.com/rison1337/Alisa-ChatGPT-voice-assistant) наш мост не патчит Quasar/VQE, не автоматизирует вход и не читает cookies; он использует официальный браузерный Voice по подписке и виртуальные sinks. Free/Plus на живом аккаунте проверены авторами Alisa Voice; наш мост проверялся синтетическим тоном.

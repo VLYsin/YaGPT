@@ -5,11 +5,22 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"time"
 )
 
 var wakeASRURL = envOr("YAGPT_WAKE_ASR_URL", "http://wake-asr:18782/recognize")
+
+// wakeRecognizeTarget chooses the local wake recognizer according to the saved
+// component settings: server Vosk/Whisper by default, or the local TFLite model.
+func wakeRecognizeTarget() string {
+	store := &componentStore{path: filepath.Join(dataDir, "components.json")}
+	if cfg, err := store.load(); err == nil && cfg.Wake.Engine == "local_tflite" {
+		return envOr("YAGPT_WAKE_TFLITE_URL", "http://172.17.0.1:18783/recognize")
+	}
+	return wakeASRURL
+}
 
 // speechCheck returns the Whisper transcript for a short follow-up utterance so
 // the station can ignore background music/noise before sending it to Gemini.
@@ -128,7 +139,7 @@ func (d *deviceGateway) wakeCheck(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
-	req, e := http.NewRequestWithContext(ctx, "POST", wakeASRURL, bytes.NewReader(audio))
+	req, e := http.NewRequestWithContext(ctx, "POST", wakeRecognizeTarget(), bytes.NewReader(audio))
 	if e != nil {
 		fail(w, 503, "wake_asr_unavailable", "Wake recognizer unavailable")
 		return
@@ -150,7 +161,9 @@ func (d *deviceGateway) wakeCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var out struct {
-		Text string `json:"text"`
+		Text  string  `json:"text"`
+		Kind  string  `json:"kind"`
+		Score float64 `json:"score"`
 	}
 	if json.Unmarshal(b, &out) != nil {
 		fail(w, 502, "wake_asr_failed", "Wake recognizer failed")
@@ -160,5 +173,12 @@ func (d *deviceGateway) wakeCheck(w http.ResponseWriter, r *http.Request) {
 	if len(text) > 200 {
 		text = text[:200]
 	}
-	respond(w, 200, map[string]any{"text": text, "kind": wakeKindForText(text)})
+	kind := wakeKindForText(text)
+	if kind == "" {
+		switch strings.TrimSpace(out.Kind) {
+		case "gemini", "gpt", "stop", "snooze", "resume":
+			kind = strings.TrimSpace(out.Kind)
+		}
+	}
+	respond(w, 200, map[string]any{"text": text, "kind": kind})
 }

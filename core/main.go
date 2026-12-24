@@ -314,6 +314,7 @@ func (s *core) handler() http.Handler {
 	s.registerWeather(mux)
 	s.registerCommands(mux)
 	s.registerDeviceSettings(mux)
+	s.registerComponents(mux)
 	s.registerRadio(mux)
 	n := s.noteStore
 	if n == nil {
