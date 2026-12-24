@@ -19,6 +19,7 @@ YaGPT is a local voice-assistant platform made of two parts: a server **Core** a
 - [Core (server)](#core-server)
 - [Client (station)](#client-station)
 - [Security](#security)
+- [License](#license)
 - [Русская версия](#russian)
 
 ### Repository structure
@@ -26,6 +27,7 @@ YaGPT is a local voice-assistant platform made of two parts: a server **Core** a
 ```
 .
 ├── README.md
+├── LICENSE
 ├── core/        # server (Go 1.26, Docker, Web UI, assets)
 │   ├── cmd/     # yagpt-backup, yagpt-doctor, yagpt-provision
 │   ├── assets/  # Web UI, Swagger, OpenAPI
@@ -95,6 +97,10 @@ More: [client/README.md](client/README.md).
 - The station HTTPS port uses a separate certificate and device token.
 - Real addresses, credentials and keys are not in the repository; documentation uses placeholders.
 
+### License
+
+This project is released under the **MIT License** (free and open source). See [LICENSE](LICENSE) for the full text.
+
 ### Links
 
 - [Core README](core/README.md)
@@ -123,6 +129,7 @@ YaGPT — локальная платформа голосового ассис�
 - [Ядро (сервер)](#ядро-сервер)
 - [Клиент (станция)](#клиент-станция)
 - [Безопасность](#безопасность)
+- [Лицензия](#лицензия)
 - [English version](#english)
 
 ### Структура репозитория
@@ -130,6 +137,7 @@ YaGPT — локальная платформа голосового ассис�
 ```
 .
 ├── README.md
+├── LICENSE
 ├── core/        # ядро (Go 1.26, Docker, Web UI, assets)
 │   ├── cmd/     # yagpt-backup, yagpt-doctor, yagpt-provision
 │   ├── assets/  # Web UI, Swagger, OpenAPI
@@ -198,6 +206,10 @@ GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /tm
 - Административный API слушает только `127.0.0.1`; не открывайте его в интернет.
 - Станционный HTTPS-порт использует отдельный сертификат и токен устройства.
 - Реальные адреса, учётные данные и ключи в репозиторий не добавлены; в документации используются плейсхолдеры.
+
+### Лицензия
+
+Проект распространяется под **лицензией MIT** (бесплатная, открытая). Полный текст — в файле [LICENSE](LICENSE).
 
 ### Ссылки
 

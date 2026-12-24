@@ -60,6 +60,10 @@ Runtime data lives in `state/` and is never committed: API and device tokens, pr
 
 Detailed notes are in [docs/](docs/): Gemini Live, weather, radio, Home Assistant, alarms, wake server, station protocol, provisioning and others.
 
+### License
+
+MIT License — see [LICENSE](../LICENSE).
+
 ### Links
 
 - [Root README](../README.md)
@@ -127,6 +131,10 @@ docker compose ps
 ### Документация
 
 Подробные заметки — в [docs/](docs/): Gemini Live, погода, радио, Home Assistant, будильники, wake-сервер, протокол станции, подготовка устройств и другое.
+
+### Лицензия
+
+Лицензия MIT — см. [LICENSE](../LICENSE).
 
 ### Ссылки
 

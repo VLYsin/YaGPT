@@ -45,6 +45,10 @@ GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /tm
 
 Device configuration and state (`/data/opt/etc/yagpt-client/config.json` and neighbors) live only on the device and are not part of this repository.
 
+### License
+
+MIT License — see [LICENSE](../LICENSE).
+
 ### Links
 
 - [Root README](../README.md)
@@ -97,6 +101,10 @@ GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /tm
 ### Данные станции
 
 Конфигурация и состояние устройства (`/data/opt/etc/yagpt-client/config.json` и рядом) хранятся только на станции и в репозиторий не входят.
+
+### Лицензия
+
+Лицензия MIT — см. [LICENSE](../LICENSE).
 
 ### Ссылки
 
