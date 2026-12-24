@@ -27,6 +27,7 @@ YaGPT is a local voice-assistant platform made of two parts: a server **Core** a
 - **Control and privacy**: the station talks to the core over HTTPS with its own certificate and device token; the admin UI/API listens only on localhost; keys, state and logs stay local.
 - **Everyday scenarios**: alarms and timers with voice stop/snooze, reminders, notes, current and weekly weather (Open-Meteo / Meteosource), internet radio, Home Assistant control, music playback, and an **AirPlay 2 audio receiver** on the station for streaming from iPhone.
 - **Bluetooth MPRIS proxy (optional)**: bt-proxy exposes MPRIS players on the station to the stock Alice/`maind` as connected Bluetooth phones through a private D-Bus bus and virtual BlueZ devices.
+- **Home Assistant / Music Assistant foundations (phase 1)**: original Go building blocks for an ESPHome Native API voice satellite (`internal/esphomeapi`, `cmd/station-esphome`) and a Sendspin player (`internal/sendspin`).
 - **Embedded-hardware friendly**: ARM64 client, clock display with LISTENING/THINKING/SPEAKING indication, splash screen, physical buttons and volume control, server-side wake-word detection.
 - **Open and reproducible**: MIT license, Go + Docker, documented API (OpenAPI/Swagger) and tests for core and client.
 
@@ -93,7 +94,7 @@ YaGPT is a local voice-assistant platform made of two parts: a server **Core** a
 │   ├── compose.yaml
 │   └── Dockerfile
 └── client/      # station client (Go, ARM64)
-    ├── cmd/     # station-client, station-display, station-button-input, wake-router, tap-fixture-recv, station-airplay
+    ├── cmd/     # station-client, station-display, station-button-input, wake-router, tap-fixture-recv, station-airplay, station-esphome
     ├── btproxy/ # bt-proxy binary, bus.conf, S55zbtproxy, install/uninstall
     ├── internal/wakediag/
     ├── station/ # init scripts and station service scripts
@@ -266,6 +267,8 @@ YaGPT is free and open-source (MIT). Donations are voluntary and help cover deve
 - **Wake subsystem**: PDM capture, dual-KWS router for Gemini/GPT phrases, wake display phases, wake diagnostics.
 - **AirPlay 2 receiver**: Go receiver embedded from station-airplay (RTSP/mDNS/PTP, AAC-LC and ALAC, embedded ALSA PCM helper), packaged as `yagpt-station-airplay`.
 - **Bluetooth proxy (bt-proxy)**: bundled static ARMv7 binary, private bus config, init script and install/uninstall scripts to expose MPRIS players to Alice as Bluetooth sources.
+- **ESPHome API server (phase 1)**: dependency-free Go implementation of the ESPHome Native API voice-assistant subset with `cmd/station-esphome`; plaintext protocol only, audio wiring in the next phase.
+- **Sendspin primitives (phase 1)**: pure-Go identity, Sentinel PSK, JSON messages, binary framing and audio chunk parsing for Music Assistant Sendspin.
 - **Updates and diagnostics**: read-only doctor checks, Ed25519-signed update verification/apply/rollback with SHA-256, local metrics and telemetry.
 
 ### Updating
@@ -371,6 +374,7 @@ YaGPT — локальная платформа голосового ассис�
 - **Контроль и приватность**: станция общается с ядром по HTTPS с отдельным сертификатом и токеном устройства; административный UI/API слушает только localhost; ключи, состояние и логи остаются локально.
 - **Повседневные сценарии**: будильники и таймеры с голосовыми «стоп» и «пауза», напоминания, заметки, погода на сегодня и неделю (Open-Meteo / Meteosource), интернет-радио, управление Home Assistant, воспроизведение музыки и **приёмник AirPlay 2** на станции для трансляции с iPhone.
 - **Bluetooth-прокси MPRIS (опционально)**: bt-proxy показывает MPRIS-плееры станции штатной Алисе/`maind` как подключённые Bluetooth-телефоны через приватную шину D-Bus и виртуальные устройства BlueZ.
+- **Основы Home Assistant / Music Assistant (фаза 1)**: собственные Go-заготовки для ESPHome Native API голосового спутника (`internal/esphomeapi`, `cmd/station-esphome`) и Sendspin-плеера (`internal/sendspin`).
 - **Работа на встраиваемом железе**: ARM64-клиент, дисплей часов с индикацией LISTENING/THINKING/SPEAKING, splash-экран, физические кнопки и регулировка громкости, серверное распознавание wake-слов.
 - **Открытость и воспроизводимость**: лицензия MIT, Go + Docker, документированный API (OpenAPI/Swagger) и тесты для ядра и клиента.
 
@@ -609,6 +613,8 @@ YaGPT — бесплатное открытое ПО (MIT). Донаты доб�
 - **Wake-подсистема**: PDM-захват, dual-KWS роутер для фраз Gemini/GPT, фазы индикации wake, диагностика wake.
 - **Приёмник AirPlay 2**: Go-приёмник на основе station-airplay (RTSP/mDNS/PTP, AAC-LC и ALAC, встроенный ALSA PCM-хелпер), упакованный как `yagpt-station-airplay`.
 - **Bluetooth-прокси (bt-proxy)**: встроенный статический ARMv7-бинарник, конфиг приватной шины, init-скрипт и скрипты установки/удаления, показывающие MPRIS-плееры Алисе как Bluetooth-источники.
+- **Сервер ESPHome API (фаза 1)**: Go-реализация подмножества ESPHome Native API для voice assistant без зависимостей + `cmd/station-esphome`; пока только plaintext-протокол, звук — в следующей фазе.
+- **Примитивы Sendspin (фаза 1)**: идентичность, Sentinel PSK, JSON-сообщения, бинарный фрейминг и разбор аудио-чанков для Music Assistant Sendspin.
 - **Обновления и диагностика**: read-only проверки doctor, проверка/установка/откат обновлений с подписью Ed25519 и SHA-256, локальные метрики и телеметрия.
 
 ### Обновление
