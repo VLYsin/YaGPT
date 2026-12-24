@@ -24,6 +24,7 @@ YaGPT Client is the station side of the platform for **Yandex Station Mini 2, mo
 - `cmd/station-button-input` — button reader from a local trusted pipe.
 - `cmd/wake-router` — wake event routing and display phases.
 - `cmd/tap-fixture-recv` — test fixture receiver for audio tap.
+- `cmd/station-airplay` — Go AirPlay 2 audio receiver for the station (embeds station-airplay, packaged with the native PCM helper).
 - `internal/wakediag` — wake diagnostics.
 - `station/` — init scripts and station service scripts.
 - `scripts/` — station lab and service scripts.
@@ -38,9 +39,15 @@ GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /tm
 GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /tmp/yagpt-station-display ./cmd/station-display
 GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /tmp/yagpt-station-button-input ./cmd/station-button-input
 GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /tmp/yagpt-wake-router ./cmd/wake-router
+# AirPlay 2 receiver with the embedded PCM helper (ARM64, packaged)
+VERSION=0.1.0 sh scripts/build-airplay.sh /tmp/yagpt-station-airplay
 ```
 
 Station installation (paths, `config.json`, init script) and update steps: [Root README → Installation](../README.md#installation) · [Updating](../README.md#updating).
+
+### AirPlay 2 receiver
+
+`cmd/station-airplay` embeds [station-airplay](https://github.com/skrashevich/station-airplay) v0.3.0 (Apache-2.0) and works as an AirPlay 2 audio receiver for iPhone on the station network: RTSP on TCP 7000, mDNS discovery, buffered AAC-LC stereo and realtime ALAC S16 stereo over UDP/RTP with PTP, embedded ALSA PCM helper. Build it with `scripts/build-airplay.sh` (packaging appends the PCM module), copy to the station and run as root: `/data/opt/bin/yagpt-station-airplay -check`, then `/data/opt/bin/yagpt-station-airplay -data-dir /data/opt/etc/yagpt-client/airplay`. Requirements, ports, limitations and notes: [docs/airplay.md](docs/airplay.md); licenses: [licenses/airplay/](licenses/airplay/) and [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
 
 <a id="station-data"></a>
 ### Station data
@@ -49,7 +56,7 @@ Device configuration and state (`/data/opt/etc/yagpt-client/config.json` and nei
 
 ### License
 
-MIT License — see [LICENSE](../LICENSE).
+MIT License — see [LICENSE](../LICENSE). Third-party notices: [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md); AirPlay license copies: [licenses/airplay/](licenses/airplay/).
 
 ### Links
 
@@ -83,6 +90,7 @@ YaGPT Client — клиентская часть платформы для **С�
 - `cmd/station-button-input` — чтение кнопок из локального доверенного pipe.
 - `cmd/wake-router` — маршрутизация wake-событий и фаз индикации.
 - `cmd/tap-fixture-recv` — тестовый приёмник аудио-фикстуры.
+- `cmd/station-airplay` — Go-приёмник AirPlay 2 для станции (встраивает station-airplay, упакован с нативным PCM-хелпером).
 - `internal/wakediag` — диагностика wake-событий.
 - `station/` — init-скрипты и служебные скрипты станции.
 - `scripts/` — лабораторные и сервисные скрипты станции.
@@ -97,9 +105,15 @@ GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /tm
 GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /tmp/yagpt-station-display ./cmd/station-display
 GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /tmp/yagpt-station-button-input ./cmd/station-button-input
 GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /tmp/yagpt-wake-router ./cmd/wake-router
+# AirPlay 2 receiver with the embedded PCM helper (ARM64, packaged)
+VERSION=0.1.0 sh scripts/build-airplay.sh /tmp/yagpt-station-airplay
 ```
 
 Установка станции (пути, `config.json`, init-скрипт) и шаги обновления: [Root README → Установка](../README.md#установка) · [Обновление](../README.md#обновление).
+
+### Приёмник AirPlay 2
+
+`cmd/station-airplay` встраивает [station-airplay](https://github.com/skrashevich/station-airplay) v0.3.0 (Apache-2.0) и работает как AirPlay 2-приёмник для iPhone в сети станции: RTSP на TCP 7000, обнаружение через mDNS, буферизованный AAC-LC stereo и realtime ALAC S16 stereo по UDP/RTP с PTP, встроенный ALSA PCM-хелпер. Сборка — `scripts/build-airplay.sh` (упаковка дописывает PCM-модуль); скопируйте на станцию и запускайте от root: `/data/opt/bin/yagpt-station-airplay -check`, затем `/data/opt/bin/yagpt-station-airplay -data-dir /data/opt/etc/yagpt-client/airplay`. Требования, порты, ограничения и заметки: [docs/airplay.md](docs/airplay.md); лицензии: [licenses/airplay/](licenses/airplay/) и [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
 
 <a id="данные-станции"></a>
 ### Данные станции
@@ -108,7 +122,7 @@ GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /tm
 
 ### Лицензия
 
-Лицензия MIT — см. [LICENSE](../LICENSE).
+Лицензия MIT — см. [LICENSE](../LICENSE). Уведомления о сторонних компонентах: [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md); лицензии AirPlay: [licenses/airplay/](licenses/airplay/).
 
 ### Ссылки
 

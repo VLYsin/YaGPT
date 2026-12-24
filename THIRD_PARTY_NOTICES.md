@@ -1,0 +1,58 @@
+# Third-Party Notices
+
+YaGPT is released under the MIT License (see [LICENSE](LICENSE)). This file lists third-party code and services used by the project.
+
+## Bundled source code
+
+### Go modules (core)
+
+The server vendors the following modules in `core/vendor/` (see `core/vendor/modules.txt`):
+
+| Module | Version | License | Used for |
+|---|---|---|---|
+| `github.com/coder/websocket` | v1.8.17 | ISC-style (Copyright © 2025 Coder) | WebSocket client for Gemini Live and OpenAI Realtime APIs |
+| `github.com/coreos/go-oidc/v3` | v3.16.0 | Apache-2.0 | OIDC discovery/authentication for ChatGPT OAuth |
+| `github.com/go-jose/go-jose/v4` | v4.1.3 | Apache-2.0 | JOSE/JWT handling for OIDC |
+| `golang.org/x/oauth2` | v0.28.0 | BSD-3-Clause | OAuth2 client |
+
+License texts are stored next to each module in `core/vendor/`.
+
+### Swagger UI (core)
+
+`core/assets/swagger/swagger-ui-bundle.js` and `swagger-ui.css` are parts of Swagger UI (SmartBear), licensed under Apache-2.0. The `core/assets/swagger/LICENSE` file contains the Apache-2.0 text. The embedded CSS also contains portions of normalize.css v7.0.0 (MIT) and Tailwind CSS v4.3.4 (MIT) as noted in its banner.
+
+### AirPlay 2 receiver (client)
+
+The station AirPlay receiver is embedded as the Go module `github.com/skrashevich/station-airplay` v0.3.0 (Apache-2.0, https://github.com/skrashevich/station-airplay). Its license and dependency notices:
+
+- Derived from `ibiscum/goplay2` (Apache-2.0), commit `91a0a06b56a5b7ddbb573fe007f36d913d39cb02`, by Alban Seurat and contributors.
+- `github.com/skrashevich/go-aac` — AAC decoder based on AAC.js by Devon Govett and Audiocogs, LGPL-3.0 (GPL-3.0 license text is also included by upstream).
+- `github.com/mycophonic/saprobe-alac` — ALAC decoder, Apache-2.0; based on the Apple Lossless Audio Codec reference implementation, Copyright (c) 2011 Apple Inc., Apache-2.0.
+- `github.com/ebitengine/purego` — Apache-2.0; used by the native PCM output helper to call the firmware ALSA library.
+- Event command fields and directions were cross-checked with Shairport Sync (MIT), https://github.com/mikebrady/shairport-sync.
+- Other transitive Go modules used by the receiver (go-ptp, brutella/hc, google/uuid, grandcat/zeroconf, miekg/dns, golang.org/x/{crypto,net,sys,text,sync,mod,tools}, howett.net/plist, etc.) are distributed under their own open-source licenses.
+
+License copies are in `client/licenses/airplay/`:
+
+- `station-airplay-Apache-2.0.txt`
+- `go-aac-LGPL-3.0.txt`
+- `go-aac-GPL-3.0.txt`
+- `saprobe-alac-Apache-2.0.txt`
+- `purego-Apache-2.0.txt`
+
+The AirPlay receiver and its PCM helper are built from the unmodified upstream module; see `client/docs/airplay.md` and `client/scripts/build-airplay.sh`.
+
+## Third-party services and trademarks
+
+The project integrates with external services through official APIs. No proprietary service code is bundled; you use your own accounts and keys, and the services' terms apply:
+
+- **Google Gemini Live API** (Gemini Voice) — Google LLC; Gemini and Google are trademarks of Google LLC.
+- **OpenAI ChatGPT Voice / Realtime API** — OpenAI; ChatGPT and OpenAI are trademarks of OpenAI.
+- **Spotify / Spotifyd** — Spotify AB; playback requires Spotify Premium and the upstream Spotifyd binary (not bundled, see `core/docs/spotify-direct.md`); Spotify is a trademark of Spotify AB.
+- **SoundCloud** — SoundCloud Limited; official API.
+- **Home Assistant** — Home Assistant Project; REST API.
+- **Open-Meteo** and **Meteosource** — weather data providers.
+- **RadioPotok** — internet radio catalog and streams.
+- **xRocket Pay** — donation payment link only (see [DONATE.md](DONATE.md)); no API token is stored in this repository.
+
+YaGPT is not affiliated with, endorsed by, or sponsored by any of these companies.
