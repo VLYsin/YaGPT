@@ -74,6 +74,7 @@ YaGPT is a local voice-assistant platform made of two parts: a server **Core** a
 - [Installation](#installation)
 - [What's new](#whats-new)
 - [Updating](#updating)
+- [Related projects](#related-projects-and-no-duplication)
 - [Security](#security)
 - [License](#license)
 - [Русская версия](#russian)
@@ -329,6 +330,14 @@ YaGPT is free and open-source (MIT). Donations are voluntary and help cover deve
 
 4. Updating the client does not change `config.json`, `state`, certificates or the stock firmware; stop only the YaGPT service and do not touch Quasar/Alice.
 
+### Related projects and no duplication
+
+- **[Quasar Bridge](https://github.com/skrashevich/quasar-bridge)** (Apache-2.0, Go) — hybrid bridge that keeps Yandex Alice voice and routes requests to your LLM and Home Assistant. Since v0.6.0 it **embeds an AirPlay receiver** (`station-airplay` v0.3.0) with built-in PCM player, realtime ALAC and Alice voice commands («включи/выключи/статус эйрплей», pause/resume/stop/volume). Do not run our standalone `station-airplay` together with quasar-bridge: it uses the same TCP 7000 / UDP 319-320 ports. Our command detects a running `quasar-bridge` and refuses to start; use the built-in receiver instead.
+- **[Alisa-ChatGPT-voice-assistant](https://github.com/rison1337/Alisa-ChatGPT-voice-assistant)** — ChatGPT Voice via a ChatGPT account without an API key: native mode on the station (Mini 2/3, Lite 1/2, Station 2) or a browser bridge on a Linux PC (required for Mini 2/Lite 2 bridge). Uses stock Quasar; do not combine it with our voice stack on the same microphone. Our Core implements the same account-based ChatGPT subscription login (OAuth PKCE, `/v1/models`, `/v1/responses`) and a browser bridge, plus the paid-key Realtime API; see [core/docs/realtime-voice.md](core/docs/realtime-voice.md) for the exact comparison.
+- **[station-custom-wake-word](https://github.com/megataganrogchatgpt-lgtm/station-custom-wake-word)** (Apache-2.0) — trains a native TFLite wake-word model for the stock Mini 2 engine (e.g. «Сонет» together with «Алиса»). Our server-side Vosk/Whisper wake detection is for standalone YaGPT with Quasar disabled; choose one approach per station, see [core/docs/wake-server.md](core/docs/wake-server.md).
+- Recipes: [LLM / ChatGPT Web](https://hackalice.me/recipes/llm/#chatgpt-web), [AirPlay](https://hackalice.me/recipes/airplay/), [bt-proxy](https://hackalice.me/recipes/bt-proxy/).
+- Details: [client/docs/airplay.md](client/docs/airplay.md) · [core/docs/wake-server.md](core/docs/wake-server.md) · [core/docs/realtime-voice.md](core/docs/realtime-voice.md).
+
 <a id="security"></a>
 ### Security
 
@@ -421,6 +430,7 @@ YaGPT — локальная платформа голосового ассис�
 - [Установка](#установка)
 - [Что нового](#что-нового)
 - [Обновление](#обновление)
+- [Смежные проекты](#смежные-проекты-и-отсутствие-дублирования)
 - [Безопасность](#безопасность)
 - [Лицензия](#лицензия)
 - [English version](#english)
@@ -674,6 +684,14 @@ YaGPT — бесплатное открытое ПО (MIT). Донаты доб�
    ```
 
 4. Обновление клиента не меняет `config.json`, `state`, сертификаты и штатную прошивку; останавливайте только службу YaGPT и не трогайте Quasar/Алису.
+
+### Смежные проекты и отсутствие дублирования
+
+- **[Quasar Bridge](https://github.com/skrashevich/quasar-bridge)** (Apache-2.0, Go) — гибридный мост: оставляет голос Алисы и маршрутизирует запросы в вашу LLM и Home Assistant. С v0.6.0 **встраивает AirPlay-приёмник** (`station-airplay` v0.3.0) со встроенным PCM-плеером, realtime ALAC и голосовыми командами Алисы («включи/выключи/статус эйрплей», пауза/продолжи/стоп/громкость). Не запускайте наш отдельный `station-airplay` вместе с quasar-bridge: те же порты TCP 7000 / UDP 319-320. Наша команда обнаруживает запущенный `quasar-bridge` и отказывается стартовать — используйте встроенный приёмник.
+- **[Alisa-ChatGPT-voice-assistant](https://github.com/rison1337/Alisa-ChatGPT-voice-assistant)** — ChatGPT Voice через аккаунт ChatGPT без API-ключа: нативный режим на колонке (Мини 2/3, Лайт 1/2, Станция 2) или браузерный мост на Linux-ПК (для моста Мини 2/Лайт 2 ПК обязателен). Работает со штатным Quasar; не сочетайте с нашим голосовым стеком на одном микрофоне. Наш Core реализует такой же вход по подписке ChatGPT (OAuth PKCE, `/v1/models`, `/v1/responses`) и браузерный мост, плюс Realtime API по платному ключу; точное сравнение — в [core/docs/realtime-voice.md](core/docs/realtime-voice.md).
+- **[station-custom-wake-word](https://github.com/megataganrogchatgpt-lgtm/station-custom-wake-word)** (Apache-2.0) — обучает нативную TFLite-модель слова вызова для штатного движка Мини 2 (например «Сонет» вместе с «Алиса»). Наш серверный Vosk/Whisper wake работает для автономного YaGPT с отключённым Quasar; выбирайте один подход на колонку, см. [core/docs/wake-server.md](core/docs/wake-server.md).
+- Рецепты: [LLM / ChatGPT Web](https://hackalice.me/recipes/llm/#chatgpt-web), [AirPlay](https://hackalice.me/recipes/airplay/), [bt-proxy](https://hackalice.me/recipes/bt-proxy/).
+- Подробности: [client/docs/airplay.md](client/docs/airplay.md) · [core/docs/wake-server.md](core/docs/wake-server.md) · [core/docs/realtime-voice.md](core/docs/realtime-voice.md).
 
 <a id="безопасность"></a>
 ### Безопасность

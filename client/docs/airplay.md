@@ -42,6 +42,11 @@ Flags: `-name`, `-interface`, `-listen` (default `:7000`), `-data-dir`, `-device
 - TCP 7000 (RTSP), dynamically allocated TCP event/media ports, UDP 319/320 (PTP), UDP 5353 (mDNS). Port conflicts fail without touching other services.
 - One receiver instance per IP (PTP ports are fixed).
 
+### Coexistence and avoiding duplicate receivers
+
+- **quasar-bridge v0.6.0+ already embeds AirPlay** (the same `station-airplay` v0.3.0 library, Apache-2.0) with its built-in PCM player, realtime ALAC support and Alice voice commands: «Алиса, включи/выключи/статус эйрплей», plus pause/resume/stop/volume while a sender is connected. In `hybrid` mode it needs no extra setup.
+- Do not run this standalone receiver together with quasar-bridge or another `station-airplay`/AirPlay instance on one IP: they conflict on TCP 7000 and UDP 319/320 (PTP). `cmd/station-airplay` refuses to start when it detects a running `quasar-bridge`, `station-airplay` or another `yagpt-station-airplay` process (override only for debugging with `-allow-concurrent`).
+- Use this receiver for a YaGPT standalone station (Quasar/Alice disabled) or when quasar-bridge is not installed. If you use quasar-bridge, use its built-in AirPlay and its voice commands instead; voice control for our standalone receiver is not wired yet.
 ### Limitations
 
 - AirPlay 1, video playback and screen mirroring are not supported.
@@ -89,6 +94,11 @@ VERSION=0.1.0 sh scripts/build-airplay.sh /tmp/yagpt-station-airplay
 - TCP 7000 (RTSP), динамически выделяемые TCP-порты событий/медиа, UDP 319/320 (PTP), UDP 5353 (mDNS). Конфликт портов приводит к ошибке без изменения других служб.
 - Один экземпляр приёмника на IP (порты PTP фиксированы).
 
+### Совместимость и отсутствие дублирования
+
+- **В quasar-bridge v0.6.0+ уже встроен AirPlay** (та же библиотека `station-airplay` v0.3.0, Apache-2.0) со встроенным PCM-плеером, поддержкой realtime ALAC и голосовыми командами Алисы: «Алиса, включи/выключи/статус эйрплей», а также пауза/продолжи/стоп/громкость при подключённом отправителе. В режиме `hybrid` это работает без настройки.
+- Не запускайте этот отдельный приёмник одновременно с quasar-bridge или другим `station-airplay`/AirPlay на одном IP: конфликт по TCP 7000 и UDP 319/320 (PTP). `cmd/station-airplay` отказывается стартовать, если обнаружил запущенный `quasar-bridge`, `station-airplay` или другой `yagpt-station-airplay` (обойти только для отладки: `-allow-concurrent`).
+- Используйте этот приёмник для автономной станции YaGPT (Quasar/Алиса отключены) или когда quasar-bridge не установлен. Если используется quasar-bridge — берите его встроенный AirPlay и его голосовые команды; голосовое управление нашего отдельного приёмника пока не подключено.
 ### Ограничения
 
 - AirPlay 1, видео и повтор экрана не поддерживаются.

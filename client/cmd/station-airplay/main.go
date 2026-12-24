@@ -35,6 +35,7 @@ func main() {
 	flag.DurationVar(&delay, "output-delay", delay, "Estimated audio output latency")
 	flag.Float64Var(&volume, "volume", volume, "Initial AirPlay volume in dB (-144..0)")
 	check := flag.Bool("check", false, "Check prerequisites without opening listeners or audio")
+	allowConcurrent := flag.Bool("allow-concurrent", false, "Allow starting next to another AirPlay receiver (not recommended)")
 	showVersion := flag.Bool("version", false, "Print build version")
 	flag.Parse()
 
@@ -44,6 +45,11 @@ func main() {
 	}
 	cfg.OutputDelay = &delay
 	cfg.InitialVolumeDB = &volume
+	if !*check && !*allowConcurrent {
+		if other := findOtherAudioReceiver(); other != "" {
+			log.Fatalf("another AirPlay receiver is already running (%s): quasar-bridge v0.6.0+ has built-in AirPlay and uses the same ports (TCP 7000, UDP 319/320). Stop it or use its built-in receiver; pass -allow-concurrent to override", other)
+		}
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err := run(ctx, cfg, *check); err != nil {
