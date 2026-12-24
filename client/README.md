@@ -40,6 +40,8 @@ GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /tm
 GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /tmp/yagpt-wake-router ./cmd/wake-router
 ```
 
+Station installation (paths, `config.json`, init script) and update steps: [Root README → Installation](../README.md#installation) · [Updating](../README.md#updating).
+
 <a id="station-data"></a>
 ### Station data
 
@@ -96,6 +98,8 @@ GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /tm
 GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /tmp/yagpt-station-button-input ./cmd/station-button-input
 GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /tmp/yagpt-wake-router ./cmd/wake-router
 ```
+
+Установка станции (пути, `config.json`, init-скрипт) и шаги обновления: [Root README → Установка](../README.md#установка) · [Обновление](../README.md#обновление).
 
 <a id="данные-станции"></a>
 ### Данные станции

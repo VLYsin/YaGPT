@@ -32,6 +32,8 @@ go build ./...
 
 Main commands: `make test`, `make build`, `make up`, `make down`, `make logs`, `make status`.
 
+Full server installation (state, admin token, device TLS and station pairing) and update steps: [Root README → Installation](../README.md#installation) · [Updating](../README.md#updating).
+
 <a id="run-with-docker"></a>
 ### Run with Docker
 
@@ -103,6 +105,8 @@ go build ./...
 ```
 
 Основные команды: `make test`, `make build`, `make up`, `make down`, `make logs`, `make status`.
+
+Полная установка сервера (state, админ-токен, TLS устройства и подключение станции) и шаги обновления: [Root README → Установка](../README.md#установка) · [Обновление](../README.md#обновление).
 
 <a id="запуск-через-docker"></a>
 ### Запуск через Docker

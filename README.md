@@ -63,7 +63,9 @@ YaGPT is a local voice-assistant platform made of two parts: a server **Core** a
 - [Core (server)](#core-server)
 - [Client (station)](#client-station)
 - [Donations](#donations)
-- [Updates](#updates)
+- [Installation](#installation)
+- [What's new](#whats-new)
+- [Updating](#updating)
 - [Security](#security)
 - [License](#license)
 - [Русская версия](#russian)
@@ -91,6 +93,93 @@ YaGPT is a local voice-assistant platform made of two parts: a server **Core** a
 ```
 
 <a id="core-server"></a>
+### Installation
+
+#### Server (Core)
+
+1. Requirements: Docker Engine 20+ and Docker Compose v2 (or Go 1.26 to run from source).
+2. Clone the repository and enter the core directory:
+
+   ```sh
+   git clone https://github.com/VLYsin/YaGPT.git
+   cd YaGPT/core
+   ```
+
+3. Prepare private state directories and the admin API token (64 hex characters):
+
+   ```sh
+   mkdir -p state/secrets state/device-tls
+   chmod 700 state state/secrets state/device-tls
+   openssl rand -hex 32 > state/api-token
+   chmod 600 state/api-token
+   ```
+
+4. Prepare the station gateway: generate a TLS certificate and key for the device listener, create `state/device.json`, and set the LAN address in `.env`. The certificate must have a SAN matching the address the station connects to:
+
+   ```sh
+   SERVER_IP=192.0.2.10   # replace with your server LAN IP
+   openssl req -x509 -newkey rsa:2048 -nodes -days 3650 \
+     -keyout state/device-tls/server.key -out state/device-tls/server.crt \
+     -subj "/CN=YaGPT Core" -addext "subjectAltName=IP:$SERVER_IP"
+   chmod 600 state/device-tls/server.key state/device-tls/server.crt
+   DEVICE_TOKEN=$(openssl rand -hex 32)
+   cat > state/device.json <<JSON
+   {
+     "id": "station-mini2",
+     "token": "$DEVICE_TOKEN",
+     "provider": "mock",
+     "timezone": "Europe/Moscow"
+   }
+   JSON
+   chmod 600 state/device.json
+   echo "YAGPT_DEVICE_LISTEN=$SERVER_IP" >> .env
+   ```
+
+5. Start the core:
+
+   ```sh
+   docker compose up -d --build
+   docker compose ps
+   curl -fsS http://127.0.0.1:18780/healthz
+   ```
+
+6. Open `http://127.0.0.1:18780/ui/` and sign in with the value from `state/api-token` (without the Bearer prefix). Provider keys (Gemini Live, ChatGPT Voice, SoundCloud, Home Assistant) are set in the UI or in `state/secrets/`; they never go to git. Without a station, the admin UI and mock provider work standalone.
+
+#### Client (station, Yandex Station Mini 2 YA00020)
+
+1. Build the ARM64 binaries on the development PC (Go 1.26):
+
+   ```sh
+   cd YaGPT/client
+   for c in station-client station-display station-button-input wake-router; do
+     GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /tmp/yagpt-$c ./cmd/$c
+   done
+   ```
+
+2. Copy the binaries to the station `/data/opt/bin/` (for example `yagpt-station`, `yagpt-station-display`, `yagpt-station-button-input`, `yagpt-wake-router`, mode 0755) and place `client/station/control.sh` as `/data/opt/etc/yagpt-client/control` (0755).
+3. Create the private station config `/data/opt/etc/yagpt-client/config.json` (mode 0600), copy the core certificate `state/device-tls/server.crt` to `/data/opt/etc/yagpt-client/server.crt` (0600), and reuse the same ID and device token as in `state/device.json`:
+
+   ```json
+   {
+     "server": "https://192.0.2.10:18781",
+     "id": "station-mini2",
+     "token": "<same 64-hex device token>",
+     "certificate": "/data/opt/etc/yagpt-client/server.crt",
+     "state_dir": "/data/opt/etc/yagpt-client/state"
+   }
+   ```
+
+4. (Optional) install the init script `client/station/S99zyagpt` as `/etc/init.d/S99zyagpt` (remount rootfs read-write for the copy, then remount read-only back).
+5. Start and verify the service:
+
+   ```sh
+   /data/opt/etc/yagpt-client/control start
+   /data/opt/etc/yagpt-client/control status
+   /data/opt/bin/yagpt-station status
+   /data/opt/bin/yagpt-station doctor
+   ```
+
+6. Offline bundle helper (optional): build `go build -o /tmp/yagpt-provision ./cmd/yagpt-provision` and use `prepare`/`check` to prepare masked config files and registration data — see `docs/provisioning.md`.
 ### Core (server)
 
 Requirements: Go 1.26, Docker Compose.
@@ -145,7 +234,7 @@ YaGPT is free and open-source (MIT). Donations are voluntary and help cover deve
 - Crypto via **xRocket Pay**: open-amount invoice, minimum **1 USDT**, no expiry — <https://t.me/xrocket?start=inv_Rn6wyWlTQZn4oxO>
 - Details and notes: [DONATE.md](DONATE.md)
 
-### Updates
+### What's new
 
 #### Server (Core)
 
@@ -167,6 +256,63 @@ YaGPT is free and open-source (MIT). Donations are voluntary and help cover deve
 - **Wake subsystem**: PDM capture, dual-KWS router for Gemini/GPT phrases, wake display phases, wake diagnostics.
 - **Updates and diagnostics**: read-only doctor checks, Ed25519-signed update verification/apply/rollback with SHA-256, local metrics and telemetry.
 
+### Updating
+
+#### Server (Core)
+
+1. Back up `state/` and remember the current image tag before updating.
+2. Pull the new sources and run tests:
+
+   ```sh
+   cd YaGPT
+   git pull
+   cd core
+   go test ./...
+   ```
+
+3. Rebuild and restart the container (state is kept in the bind-mounted `./state`):
+
+   ```sh
+   docker compose up -d --build --remove-orphans
+   curl -fsS http://127.0.0.1:18780/healthz
+   ```
+
+4. Rollback: run the previous verified image instead of the new one, for example with an override file:
+
+   ```sh
+   docker compose -f compose.yaml -f rollback.yaml up -d --no-build --pull never core
+   ```
+
+   where `rollback.yaml` sets `services.core.image` to the previous image ID. Do not downgrade over incompatible state schemas.
+
+#### Client (station)
+
+1. Build the new ARM64 binaries with the same commands as for installation.
+2. Signed update on the station (Ed25519 manifest, SHA-256 and size checks, atomic replace):
+
+   ```sh
+   yagpt-station update-verify --file new --manifest manifest.json --pubkey pub.key
+   yagpt-station update-apply --file new --manifest manifest.json --pubkey pub.key --target /data/opt/bin/yagpt-station
+   ```
+
+   The previous binary is kept as `/data/opt/bin/yagpt-station.rollback`; roll back with:
+
+   ```sh
+   yagpt-station update-rollback --target /data/opt/bin/yagpt-station
+   ```
+
+3. Manual update if no signing key is used:
+
+   ```sh
+   /data/opt/etc/yagpt-client/control stop
+   cp /data/opt/bin/yagpt-station /data/opt/bin/yagpt-station.prev
+   install -m 755 yagpt-station /data/opt/bin/yagpt-station
+   /data/opt/etc/yagpt-client/control start
+   /data/opt/etc/yagpt-client/control status
+   /data/opt/bin/yagpt-station doctor
+   ```
+
+4. Updating the client does not change `config.json`, `state`, certificates or the stock firmware; stop only the YaGPT service and do not touch Quasar/Alice.
 ### Security
 
 - The admin API listens only on `127.0.0.1`; do not expose it to the internet.
@@ -250,7 +396,9 @@ YaGPT — локальная платформа голосового ассис�
 - [Ядро (сервер)](#ядро-сервер)
 - [Клиент (станция)](#клиент-станция)
 - [Донаты](#донаты)
-- [Обновления](#обновления)
+- [Установка](#установка)
+- [Что нового](#что-нового)
+- [Обновление](#обновление)
 - [Безопасность](#безопасность)
 - [Лицензия](#лицензия)
 - [English version](#english)
@@ -278,6 +426,93 @@ YaGPT — локальная платформа голосового ассис�
 ```
 
 <a id="ядро-сервер"></a>
+### Установка
+
+#### Сервер (ядро)
+
+1. Требования: Docker Engine 20+ и Docker Compose v2 (или Go 1.26 для запуска из исходников).
+2. Клонируйте репозиторий и перейдите в каталог ядра:
+
+   ```sh
+   git clone https://github.com/VLYsin/YaGPT.git
+   cd YaGPT/core
+   ```
+
+3. Подготовьте приватные каталоги состояния и административный токен API (64 hex-символа):
+
+   ```sh
+   mkdir -p state/secrets state/device-tls
+   chmod 700 state state/secrets state/device-tls
+   openssl rand -hex 32 > state/api-token
+   chmod 600 state/api-token
+   ```
+
+4. Подготовьте шлюз станции: сгенерируйте TLS-сертификат и ключ для device-listener, создайте `state/device.json` и укажите LAN-адрес в `.env`. В сертификате SAN должен совпадать с адресом, к которому подключается станция:
+
+   ```sh
+   SERVER_IP=192.0.2.10   # замените на LAN-IP вашего сервера
+   openssl req -x509 -newkey rsa:2048 -nodes -days 3650 \
+     -keyout state/device-tls/server.key -out state/device-tls/server.crt \
+     -subj "/CN=YaGPT Core" -addext "subjectAltName=IP:$SERVER_IP"
+   chmod 600 state/device-tls/server.key state/device-tls/server.crt
+   DEVICE_TOKEN=$(openssl rand -hex 32)
+   cat > state/device.json <<JSON
+   {
+     "id": "station-mini2",
+     "token": "$DEVICE_TOKEN",
+     "provider": "mock",
+     "timezone": "Europe/Moscow"
+   }
+   JSON
+   chmod 600 state/device.json
+   echo "YAGPT_DEVICE_LISTEN=$SERVER_IP" >> .env
+   ```
+
+5. Запустите ядро:
+
+   ```sh
+   docker compose up -d --build
+   docker compose ps
+   curl -fsS http://127.0.0.1:18780/healthz
+   ```
+
+6. Откройте `http://127.0.0.1:18780/ui/` и войдите значением из `state/api-token` (без префикса Bearer). Ключи провайдеров (Gemini Live, ChatGPT Voice, SoundCloud, Home Assistant) задаются в UI или в `state/secrets/` и никогда не попадают в git. Без станции админ-UI и mock-провайдер работают самостоятельно.
+
+#### Клиент (станция, Станция Мини 2 YA00020)
+
+1. Соберите ARM64-бинарники на ПК разработчика (Go 1.26):
+
+   ```sh
+   cd YaGPT/client
+   for c in station-client station-display station-button-input wake-router; do
+     GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /tmp/yagpt-$c ./cmd/$c
+   done
+   ```
+
+2. Скопируйте бинарники на станцию в `/data/opt/bin/` (например `yagpt-station`, `yagpt-station-display`, `yagpt-station-button-input`, `yagpt-wake-router`, режим 0755) и положите `client/station/control.sh` как `/data/opt/etc/yagpt-client/control` (0755).
+3. Создайте приватный конфиг станции `/data/opt/etc/yagpt-client/config.json` (режим 0600), скопируйте сертификат ядра `state/device-tls/server.crt` в `/data/opt/etc/yagpt-client/server.crt` (0600) и используйте тот же ID и токен устройства, что и в `state/device.json`:
+
+   ```json
+   {
+     "server": "https://192.0.2.10:18781",
+     "id": "station-mini2",
+     "token": "<тот же 64-hex токен устройства>",
+     "certificate": "/data/opt/etc/yagpt-client/server.crt",
+     "state_dir": "/data/opt/etc/yagpt-client/state"
+   }
+   ```
+
+4. (Опционально) установите init-скрипт `client/station/S99zyagpt` как `/etc/init.d/S99zyagpt` (при копировании временно перемонтируйте rootfs в rw, затем верните ro).
+5. Запустите и проверьте службу:
+
+   ```sh
+   /data/opt/etc/yagpt-client/control start
+   /data/opt/etc/yagpt-client/control status
+   /data/opt/bin/yagpt-station status
+   /data/opt/bin/yagpt-station doctor
+   ```
+
+6. Офлайн-комплект (опционально): соберите `go build -o /tmp/yagpt-provision ./cmd/yagpt-provision` и используйте `prepare`/`check` для подготовки закрытых файлов конфигурации и данных регистрации — см. `docs/provisioning.md`.
 ### Ядро (сервер)
 
 Требования: Go 1.26, Docker Compose.
@@ -332,7 +567,7 @@ YaGPT — бесплатное открытое ПО (MIT). Донаты доб�
 - Криптовалюта через **xRocket Pay**: инвойс с открытой суммой, минимум **1 USDT**, бессрочный — <https://t.me/xrocket?start=inv_Rn6wyWlTQZn4oxO>
 - Подробности и примечания: [DONATE.md](DONATE.md)
 
-### Обновления
+### Что нового
 
 #### Сервер (ядро)
 
@@ -354,6 +589,63 @@ YaGPT — бесплатное открытое ПО (MIT). Донаты доб�
 - **Wake-подсистема**: PDM-захват, dual-KWS роутер для фраз Gemini/GPT, фазы индикации wake, диагностика wake.
 - **Обновления и диагностика**: read-only проверки doctor, проверка/установка/откат обновлений с подписью Ed25519 и SHA-256, локальные метрики и телеметрия.
 
+### Обновление
+
+#### Сервер (ядро)
+
+1. Сделайте резервную копию `state/` и запомните текущий тег образа.
+2. Получите новые исходники и прогоните тесты:
+
+   ```sh
+   cd YaGPT
+   git pull
+   cd core
+   go test ./...
+   ```
+
+3. Пересоберите и перезапустите контейнер (состояние остаётся в примонтированном `./state`):
+
+   ```sh
+   docker compose up -d --build --remove-orphans
+   curl -fsS http://127.0.0.1:18780/healthz
+   ```
+
+4. Откат: запустите предыдущий проверенный образ вместо нового, например через override-файл:
+
+   ```sh
+   docker compose -f compose.yaml -f rollback.yaml up -d --no-build --pull never core
+   ```
+
+   где `rollback.yaml` задаёт `services.core.image` с предыдущим image ID. Не понижайте версию поверх несовместимых схем состояния.
+
+#### Клиент (станция)
+
+1. Соберите новые ARM64-бинарники теми же командами, что при установке.
+2. Подписанное обновление на станции (Ed25519-манифест, проверка SHA-256 и размера, атомарная замена):
+
+   ```sh
+   yagpt-station update-verify --file new --manifest manifest.json --pubkey pub.key
+   yagpt-station update-apply --file new --manifest manifest.json --pubkey pub.key --target /data/opt/bin/yagpt-station
+   ```
+
+   Предыдущий бинарник сохраняется как `/data/opt/bin/yagpt-station.rollback`; откат:
+
+   ```sh
+   yagpt-station update-rollback --target /data/opt/bin/yagpt-station
+   ```
+
+3. Ручное обновление, если подпись не используется:
+
+   ```sh
+   /data/opt/etc/yagpt-client/control stop
+   cp /data/opt/bin/yagpt-station /data/opt/bin/yagpt-station.prev
+   install -m 755 yagpt-station /data/opt/bin/yagpt-station
+   /data/opt/etc/yagpt-client/control start
+   /data/opt/etc/yagpt-client/control status
+   /data/opt/bin/yagpt-station doctor
+   ```
+
+4. Обновление клиента не меняет `config.json`, `state`, сертификаты и штатную прошивку; останавливайте только службу YaGPT и не трогайте Quasar/Алису.
 ### Безопасность
 
 - Административный API слушает только `127.0.0.1`; не открывайте его в интернет.
