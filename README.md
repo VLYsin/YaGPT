@@ -92,7 +92,6 @@ YaGPT is a local voice-assistant platform made of two parts: a server **Core** a
     ├── scripts/ # station lab/service scripts
 ```
 
-<a id="core-server"></a>
 ### Installation
 
 #### Server (Core)
@@ -180,6 +179,8 @@ YaGPT is a local voice-assistant platform made of two parts: a server **Core** a
    ```
 
 6. Offline bundle helper (optional): build `go build -o /tmp/yagpt-provision ./cmd/yagpt-provision` and use `prepare`/`check` to prepare masked config files and registration data — see `docs/provisioning.md`.
+
+<a id="core-server"></a>
 ### Core (server)
 
 Requirements: Go 1.26, Docker Compose.
@@ -226,7 +227,6 @@ Station configuration and state (`/data/opt/etc/yagpt-client/`) live only on the
 
 More: [client/README.md](client/README.md).
 
-<a id="security"></a>
 ### Donations
 
 YaGPT is free and open-source (MIT). Donations are voluntary and help cover development time, home-server costs and provider quotas (Gemini Live, ChatGPT Voice).
@@ -313,6 +313,8 @@ YaGPT is free and open-source (MIT). Donations are voluntary and help cover deve
    ```
 
 4. Updating the client does not change `config.json`, `state`, certificates or the stock firmware; stop only the YaGPT service and do not touch Quasar/Alice.
+
+<a id="security"></a>
 ### Security
 
 - The admin API listens only on `127.0.0.1`; do not expose it to the internet.
@@ -425,7 +427,6 @@ YaGPT — локальная платформа голосового ассис�
     ├── scripts/ # лабораторные/сервисные скрипты станции
 ```
 
-<a id="ядро-сервер"></a>
 ### Установка
 
 #### Сервер (ядро)
@@ -513,6 +514,8 @@ YaGPT — локальная платформа голосового ассис�
    ```
 
 6. Офлайн-комплект (опционально): соберите `go build -o /tmp/yagpt-provision ./cmd/yagpt-provision` и используйте `prepare`/`check` для подготовки закрытых файлов конфигурации и данных регистрации — см. `docs/provisioning.md`.
+
+<a id="ядро-сервер"></a>
 ### Ядро (сервер)
 
 Требования: Go 1.26, Docker Compose.
@@ -559,7 +562,6 @@ GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /tm
 
 Подробнее: [client/README.md](client/README.md).
 
-<a id="безопасность"></a>
 ### Донаты
 
 YaGPT — бесплатное открытое ПО (MIT). Донаты добровольны и помогают покрывать время разработки, расходы на домашний сервер и квоты провайдеров (Gemini Live, ChatGPT Voice).
@@ -646,6 +648,8 @@ YaGPT — бесплатное открытое ПО (MIT). Донаты доб�
    ```
 
 4. Обновление клиента не меняет `config.json`, `state`, сертификаты и штатную прошивку; останавливайте только службу YaGPT и не трогайте Quasar/Алису.
+
+<a id="безопасность"></a>
 ### Безопасность
 
 - Административный API слушает только `127.0.0.1`; не открывайте его в интернет.
