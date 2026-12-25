@@ -167,10 +167,11 @@ func TestVoiceToolSetVolume(t *testing.T) {
 			t.Fatalf("unexpected call %s %s", r.Method, r.URL.Path)
 		}
 		var body struct {
-			Operation string `json:"operation"`
-			Value     *int   `json:"value"`
+			Operation    string `json:"operation"`
+			Value        *int   `json:"value"`
+			VolumeTarget string `json:"volume_target"`
 		}
-		if json.NewDecoder(r.Body).Decode(&body) != nil || body.Operation != "volume_set" || body.Value == nil || *body.Value != 30 {
+		if json.NewDecoder(r.Body).Decode(&body) != nil || body.Operation != "volume_set" || body.Value == nil || *body.Value != 30 || body.VolumeTarget != "speech" {
 			t.Fatalf("unexpected job: %+v", body)
 		}
 		called++
@@ -183,10 +184,11 @@ func TestVoiceToolSetVolume(t *testing.T) {
 	called = 0
 	h2 := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
-			Operation string `json:"operation"`
-			Value     *int   `json:"value"`
+			Operation    string `json:"operation"`
+			Value        *int   `json:"value"`
+			VolumeTarget string `json:"volume_target"`
 		}
-		if json.NewDecoder(r.Body).Decode(&body) != nil || body.Operation != "volume_set" || body.Value == nil || *body.Value != 45 {
+		if json.NewDecoder(r.Body).Decode(&body) != nil || body.Operation != "volume_set" || body.Value == nil || *body.Value != 45 || body.VolumeTarget != "music" {
 			t.Fatalf("unexpected alias job: %+v", body)
 		}
 		called++
@@ -198,10 +200,11 @@ func TestVoiceToolSetVolume(t *testing.T) {
 	}
 	h3 := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
-			Operation string `json:"operation"`
-			Value     *int   `json:"value"`
+			Operation    string `json:"operation"`
+			Value        *int   `json:"value"`
+			VolumeTarget string `json:"volume_target"`
 		}
-		if json.NewDecoder(r.Body).Decode(&body) != nil || body.Operation != "volume_up" || body.Value == nil || *body.Value != 10 {
+		if json.NewDecoder(r.Body).Decode(&body) != nil || body.Operation != "volume_up" || body.Value == nil || *body.Value != 10 || body.VolumeTarget != "speech" {
 			t.Fatalf("unexpected up job: %+v", body)
 		}
 		called++

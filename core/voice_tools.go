@@ -283,11 +283,14 @@ func volumeArg(args map[string]any) (int, bool) {
 	return 0, false
 }
 
-func volumeTargetArg(args map[string]any) (string, bool) {
+func volumeTargetArg(args map[string]any, def string) (string, bool) {
 	target, _ := args["target"].(string)
 	target = strings.ToLower(strings.TrimSpace(target))
 	if target == "" {
-		return "music", true
+		if def == "" {
+			def = "speech"
+		}
+		return def, true
 	}
 	if target == "music" || target == "alarm" || target == "speech" || target == "timer" {
 		return target, true
@@ -581,7 +584,7 @@ func (s *core) voiceTool(ctx context.Context, h http.Handler, name string, args 
 		if !ok {
 			return map[string]any{"ok": false, "error": "invalid_volume"}, nil
 		}
-		target, ok := volumeTargetArg(args)
+		target, ok := volumeTargetArg(args, "speech")
 		if !ok {
 			return map[string]any{"ok": false, "error": "invalid_volume_target"}, nil
 		}
@@ -669,7 +672,7 @@ func (s *core) voiceTool(ctx context.Context, h http.Handler, name string, args 
 			if !valid {
 				return map[string]any{"ok": false, "error": "invalid_volume"}, nil
 			}
-			target, ok := volumeTargetArg(args)
+			target, ok := volumeTargetArg(args, "music")
 			if !ok {
 				return map[string]any{"ok": false, "error": "invalid_volume_target"}, nil
 			}
@@ -682,7 +685,7 @@ func (s *core) voiceTool(ctx context.Context, h http.Handler, name string, args 
 			if action == "volume_down" {
 				op = "volume_down"
 			}
-			target, ok := volumeTargetArg(args)
+			target, ok := volumeTargetArg(args, "speech")
 			if !ok {
 				return map[string]any{"ok": false, "error": "invalid_volume_target"}, nil
 			}
