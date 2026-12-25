@@ -23,7 +23,7 @@ type queueTrack struct {
 }
 
 func (t queueTrack) valid() bool {
-	return t.Kind == "media" && mediaIDOK(t.ID) || t.Kind == "radio" && radioID.MatchString(t.ID) || t.Kind == "soundcloud" && soundCloudIDOK(t.ID)
+	return t.Kind == "media" && mediaIDOK(t.ID) || t.Kind == "radio" && radioID.MatchString(t.ID) || t.Kind == "soundcloud" && soundCloudIDOK(t.ID) || t.Kind == "youtube" && youtubeIDOK(t.ID)
 }
 
 type namedPlaylist struct {
@@ -364,6 +364,8 @@ func (s *core) registerQueueStore(m *http.ServeMux, st *queueStorage) {
 					j = jobRequest{Operation: "radio_play", RadioID: out.Track.ID}
 				} else if out.Track.Kind == "soundcloud" {
 					j = jobRequest{Operation: "soundcloud_play", SoundCloudID: out.Track.ID}
+				} else if out.Track.Kind == "youtube" {
+					j = jobRequest{Operation: "youtube_play", YouTubeID: out.Track.ID}
 				}
 				b, _ := json.Marshal(j)
 				code := turnLocal(r.Context(), s, m, "POST", "/v1/device/jobs", b, nil)
@@ -399,6 +401,15 @@ func (s *core) queueTrackExists(ctx context.Context, h http.Handler, t queueTrac
 			ID string `json:"id"`
 		}
 		return turnLocal(ctx, s, h, "GET", "/v1/soundcloud/stream/"+t.ID, nil, &d) == 200 && d.ID == t.ID
+	}
+	if t.Kind == "youtube" {
+		if !youtubeIDOK(t.ID) || s.youtube == nil {
+			return false
+		}
+		var d struct {
+			ID string `json:"id"`
+		}
+		return turnLocal(ctx, s, h, "GET", "/v1/youtube/stream/"+t.ID, nil, &d) == 200 && d.ID == t.ID
 	}
 	var cat struct{ Items []struct{ ID string } }
 	if turnLocal(ctx, s, h, "GET", "/v1/media", nil, &cat) != 200 {

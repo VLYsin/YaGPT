@@ -72,6 +72,7 @@ type core struct {
 	events               eventStore
 	weatherCache         *weatherService
 	soundcloud           *soundCloudService
+	youtube              *youtubeService
 	jobQueue             *deviceJobQueue
 	sessions             sessionStore
 	device               *deviceGateway
@@ -306,6 +307,7 @@ func (s *core) handler() http.Handler {
 	s.registerHomeAssistant(mux)
 	s.registerMusic(mux)
 	s.registerSoundCloud(mux)
+	s.registerYouTube(mux)
 	s.registerSpotify(mux)
 	s.registerRealtimeVoice(mux)
 	registerGeminiVoice(s, mux)

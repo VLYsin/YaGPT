@@ -14,6 +14,13 @@ The server vendors the following modules in `core/vendor/` (see `core/vendor/mod
 | `github.com/coreos/go-oidc/v3` | v3.16.0 | Apache-2.0 | OIDC discovery/authentication for ChatGPT OAuth |
 | `github.com/go-jose/go-jose/v4` | v4.1.3 | Apache-2.0 | JOSE/JWT handling for OIDC |
 | `golang.org/x/oauth2` | v0.28.0 | BSD-3-Clause | OAuth2 client |
+| `github.com/kkdai/youtube/v2` | v2.10.8 | MIT | YouTube Music stream URL resolution (ytm-alice approach) |
+| `github.com/dop251/goja` | v0.0.0-20261103214539-f5d1d0025744 | MIT | JavaScript runtime used by kkdai/youtube signature deciphering |
+| `github.com/dlclark/regexp2/v2` | v2.12.0 | MIT | Dependency of goja |
+| `github.com/bitly/go-simplejson` | v0.5.1 | MIT | Dependency of kkdai/youtube |
+| `github.com/go-sourcemap/sourcemap` | v2.1.4+incompatible | BSD-2-Clause | Dependency of goja |
+| `github.com/google/pprof` | v0.0.0-20261103193413-97e8293de3c4 | BSD-3-Clause | Dependency of goja |
+| `golang.org/x/text` | v0.43.0 | BSD-3-Clause | Text encoding dependency |
 
 License texts are stored next to each module in `core/vendor/`.
 

@@ -27,6 +27,7 @@ type stationJob struct {
 	RadioID      string    `json:"radio_id"`
 	MediaID      string    `json:"media_id"`
 	SoundCloudID string    `json:"soundcloud_id"`
+	YouTubeID    string    `json:"youtube_id"`
 	VolumeTarget string    `json:"volume_target"`
 	Tone         string    `json:"tone"`
 	Status       string    `json:"status"`
@@ -236,6 +237,44 @@ func (r *jobRunner) perform(ctx context.Context, j stationJob) (string, error) {
 			return "", e
 		}
 		return "Поток SoundCloud открыт, декодер запущен.", nil
+	case "youtube_play":
+		if !youtubeIDOK(j.YouTubeID) {
+			return "", errors.New("invalid YouTube track")
+		}
+		if !audioIdle() {
+			return "", errPlayerBusy
+		}
+		var meta stationStream
+		if e := r.c.json(ctx, "GET", "/youtube/"+j.YouTubeID, nil, &meta); e != nil {
+			return "", e
+		}
+		if meta.ID != j.YouTubeID || meta.Mime != "audio/mp4" {
+			return "", errors.New("YouTube track mismatch")
+		}
+		if _, e := stationStreamOrigin(meta.URL); e != nil {
+			return "", e
+		}
+		if e := ctx.Err(); e != nil {
+			return "", e
+		}
+		id := j.YouTubeID
+		meta.Refresh = func(c context.Context) (stationStream, error) {
+			var fresh stationStream
+			if e := r.c.json(c, "GET", "/youtube/"+id+"?refresh=1", nil, &fresh); e != nil {
+				return stationStream{}, e
+			}
+			if fresh.ID != id || fresh.Mime != "audio/mp4" {
+				return stationStream{}, errors.New("YouTube track mismatch")
+			}
+			if _, e := stationStreamOrigin(fresh.URL); e != nil {
+				return stationStream{}, e
+			}
+			return fresh, nil
+		}
+		if e := r.p.loadStream(r.parent, meta); e != nil {
+			return "", e
+		}
+		return "Поток YouTube открыт, декодер запущен.", nil
 	case "media_play":
 		if !audioIdle() {
 			return "", errPlayerBusy

@@ -39,7 +39,7 @@ YaGPT turns a Yandex Station Mini 2 (model **YA00020**) into a private, self-hos
 **What it solves**
 - **Own core instead of a cloud assistant**: voice dialogue through official APIs (Gemini Live, ChatGPT Voice / OpenAI Realtime) or a local mock, with selectable models and quota checks.
 - **Control and privacy**: the station talks to the core over HTTPS with its own certificate and device token; the admin UI/API listens only on localhost; keys, state and logs stay local and are not part of the repository.
-- **Everyday scenarios**: alarms and timers with voice stop/snooze, reminders, notes, current and weekly weather (Open-Meteo / Meteosource), internet radio, Home Assistant control, music playback, AirPlay 2 audio receiver.
+- **Everyday scenarios**: alarms and timers with voice stop/snooze, reminders, notes, current and weekly weather (Open-Meteo / Meteosource), internet radio, Home Assistant control, music playback (local library, radio, SoundCloud, YouTube Music), AirPlay 2 audio receiver.
 - **Embedded-hardware friendly**: ARM64 client, clock display with LISTENING/THINKING/SPEAKING indication, physical buttons and volume categories, server-side wake-word detection (Vosk + Whisper), optional native integrations.
 - **Open and reproducible**: MIT license, Go + Docker, OpenAPI/Swagger and tests for core and client.
 
@@ -186,7 +186,7 @@ YaGPT turns a Yandex Station Mini 2 (model **YA00020**) into a private, self-hos
 
 ### Core (server)
 
-Docker image based on Alpine, two listeners: admin HTTP on `127.0.0.1:18780` and device HTTPS on `${YAGPT_DEVICE_LISTEN}:18781`. Main features: provider routing (Gemini Live, OpenAI Realtime / browser bridge, mock), alarms/timers/reminders/notes/stopwatch, weather (Open-Meteo, Meteosource), radio catalog, SoundCloud API, Home Assistant control, browser/Realtime voice, station jobs and dialog sessions.
+Docker image based on Alpine, two listeners: admin HTTP on `127.0.0.1:18780` and device HTTPS on `${YAGPT_DEVICE_LISTEN}:18781`. Main features: provider routing (Gemini Live, OpenAI Realtime / browser bridge, mock), alarms/timers/reminders/notes/stopwatch, weather (Open-Meteo, Meteosource), radio catalog, SoundCloud API, YouTube Music (search + stream URL), Home Assistant control, browser/Realtime voice, station jobs and dialog sessions.
 
 More: [core/README.md](core/README.md) and [core/docs/](core/docs/).
 
@@ -200,7 +200,7 @@ More: [client/README.md](client/README.md).
 
 **Server (Core)**
 - Voice providers: server-side Gemini Live API (WebSocket, model selection, quota check), ChatGPT Voice through the official Realtime API or browser bridge; mock provider; local Whisper/Piper/TTS removed (~48 MB image).
-- Tools and scenarios: alarms, timers, reminders, notes, stopwatch, weather (today/week, Meteosource key), radio, music control, SoundCloud, Home Assistant lights/switches/media players.
+- Tools and scenarios: alarms, timers, reminders, notes, stopwatch, weather (today/week, Meteosource key), radio, music control (now playing, repeat, shuffle, like), SoundCloud, YouTube Music (phrases like «включи на ютубе …»), Home Assistant lights/switches/media players.
 - Wake/speech: Vosk + Whisper verification, `/device/v1/wake-check` and `/device/v1/speech-check` filter background music before follow-ups.
 - Protocol and security: authenticated HTTPS device API, jobs/long polling, streaming turn, dialog sessions, localhost-only admin API, security headers/CSP, login rate limit, gzip static cache, 128 MiB memory limit.
 - ChatGPT subscription OAuth (PKCE, `/v1/models`, `/v1/responses`) and adaptive Web UI with model/quota controls.
@@ -209,7 +209,7 @@ More: [client/README.md](client/README.md).
 **Client (station)**
 - Station daemon: HTTPS core connection, VAD capture, bounded dialog with follow-up, retries, per-turn timeout and background gate.
 - Display/buttons/volume: clock, LISTENING/THINKING/SPEAKING phases, splash, volume categories (music/alarm/speech/timer), monotonic alarm ramp, physical buttons.
-- Alarms/timers/reminders, GStreamer media/radio/SoundCloud, Spotifyd on demand, Ed25519-signed updates and doctor.
+- Alarms/timers/reminders, GStreamer media/radio/SoundCloud/YouTube (AAC/MP4 via qtdemux+faad, googlevideo Range chunks with URL refresh), Spotifyd on demand, Ed25519-signed updates and doctor.
 - AirPlay 2 receiver: embedded station-airplay v0.3.0 (RTSP/mDNS/PTP, AAC-LC, ALAC realtime, ALSA PCM helper), packaged as `yagpt-station-airplay`; refuses to run next to quasar-bridge.
 - bt-proxy: static ARMv7 binary, bus.conf, S55zbtproxy, install/uninstall scripts for exposing MPRIS players to Alice as Bluetooth sources.
 - ESPHome voice satellite (phase 2): plaintext/Noise_NNpsk0 API server, pipeline state machine, microphone PCM streaming and TTS playback via Configurable commands.
@@ -311,7 +311,7 @@ YaGPT превращает колонку Яндекс Станция Мини 2
 **Какие задачи решает**
 - **Своё ядро вместо облачного ассистента**: голосовой диалог через официальные API (Gemini Live, ChatGPT Voice / OpenAI Realtime) или локальный mock, с выбором моделей и проверкой квот.
 - **Контроль и приватность**: станция общается с ядром по HTTPS с отдельным сертификатом и токеном устройства; административный UI/API слушает только localhost; ключи, состояние и логи остаются локально и не входят в репозиторий.
-- **Повседневные сценарии**: будильники и таймеры с голосовыми «стоп» и «пауза», напоминания, заметки, погода на сегодня и неделю (Open-Meteo / Meteosource), интернет-радио, управление Home Assistant, воспроизведение музыки, приёмник AirPlay 2.
+- **Повседневные сценарии**: будильники и таймеры с голосовыми «стоп» и «пауза», напоминания, заметки, погода на сегодня и неделю (Open-Meteo / Meteosource), интернет-радио, управление Home Assistant, воспроизведение музыки (локальная медиатека, радио, SoundCloud, YouTube Music), приёмник AirPlay 2.
 - **Работа на встраиваемом железе**: ARM64-клиент, дисплей часов с индикацией LISTENING/THINKING/SPEAKING, физические кнопки и категории громкости, серверное распознавание wake-слов (Vosk + Whisper), опциональные интеграции.
 - **Открытость и воспроизводимость**: лицензия MIT, Go + Docker, OpenAPI/Swagger и тесты ядра и клиента.
 
@@ -458,7 +458,7 @@ YaGPT превращает колонку Яндекс Станция Мини 2
 
 ### Ядро (сервер)
 
-Docker-образ на Alpine, два слушателя: административный HTTP на `127.0.0.1:18780` и HTTPS устройства на `${YAGPT_DEVICE_LISTEN}:18781`. Основные возможности: маршрутизация провайдеров (Gemini Live, OpenAI Realtime / браузерный мост, mock), будильники/таймеры/напоминания/заметки/секундомер, погода (Open-Meteo, Meteosource), каталог радио, SoundCloud API, управление Home Assistant, голос через Realtime/браузер, задания станции и диалоговые сессии.
+Docker-образ на Alpine, два слушателя: административный HTTP на `127.0.0.1:18780` и HTTPS устройства на `${YAGPT_DEVICE_LISTEN}:18781`. Основные возможности: маршрутизация провайдеров (Gemini Live, OpenAI Realtime / браузерный мост, mock), будильники/таймеры/напоминания/заметки/секундомер, погода (Open-Meteo, Meteosource), каталог радио, SoundCloud API, YouTube Music (поиск + URL потока), управление Home Assistant, голос через Realtime/браузер, задания станции и диалоговые сессии.
 
 Подробнее: [core/README.md](core/README.md) и [core/docs/](core/docs/).
 
@@ -472,7 +472,7 @@ Docker-образ на Alpine, два слушателя: администрат
 
 **Сервер (ядро)**
 - Голосовые провайдеры: серверный Gemini Live API (WebSocket, выбор модели, проверка квот), ChatGPT Voice через официальный Realtime API или браузерный мост; mock-провайдер; локальные Whisper/Piper/TTS удалены (~48 МБ образ).
-- Инструменты и сценарии: будильники, таймеры, напоминания, заметки, секундомер, погода (сегодня/неделя, ключ Meteosource), радио, управление музыкой, SoundCloud, Home Assistant (свет, розетки, медиаплееры).
+- Инструменты и сценарии: будильники, таймеры, напоминания, заметки, секундомер, погода (сегодня/неделя, ключ Meteosource), радио, управление музыкой (что играет, повтор, перемешивание, лайк), SoundCloud, YouTube Music (фразы «включи на ютубе …»), Home Assistant (свет, розетки, медиаплееры).
 - Wake и проверка речи: Vosk + проверка Whisper, `/device/v1/wake-check` и `/device/v1/speech-check` отсекают фоновую музыку перед follow-up.
 - Протокол и безопасность: аутентифицированный HTTPS-API устройства, очередь заданий/long polling, потоковый ход, диалоговые сессии, админ-API только localhost, security-заголовки/CSP, лимит входа, gzip-кэш статики, лимит памяти 128 МиБ.
 - OAuth-подписка ChatGPT (PKCE, `/v1/models`, `/v1/responses`) и адаптивный Web UI с выбором моделей и проверкой квот.
@@ -481,7 +481,7 @@ Docker-образ на Alpine, два слушателя: администрат
 **Клиент (станция)**
 - Демон станции: подключение к ядру по HTTPS, VAD-захват, ограниченный диалог с follow-up, повторы, таймаут хода и фильтр фона.
 - Дисплей/кнопки/громкость: часы, фазы LISTENING/THINKING/SPEAKING, splash, категории громкости (музыка/будильник/речь/таймер), плавный будильник, физические кнопки.
-- Будильники/таймеры/напоминания, медиа/радио/SoundCloud через GStreamer, Spotifyd по требованию, подписанные Ed25519 обновления и doctor.
+- Будильники/таймеры/напоминания, медиа/радио/SoundCloud/YouTube через GStreamer (AAC/MP4 через qtdemux+faad, диапазоны googlevideo с обновлением URL), Spotifyd по требованию, подписанные Ed25519 обновления и doctor.
 - Приёмник AirPlay 2: встроенный station-airplay v0.3.0 (RTSP/mDNS/PTP, AAC-LC, realtime ALAC, ALSA PCM-хелпер), упакованный как `yagpt-station-airplay`; отказывается работать рядом с quasar-bridge.
 - bt-proxy: статический ARMv7-бинарник, bus.conf, S55zbtproxy, скрипты установки/удаления — MPRIS-плееры выглядят для Алисы как Bluetooth-источники.
 - ESPHome-спутник (фаза 2): сервер plaintext/Noise_NNpsk0, конвейер спутника, поток PCM микрофона и воспроизведение TTS настраиваемыми командами.

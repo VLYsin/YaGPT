@@ -65,6 +65,7 @@ Detailed notes are in [docs/](docs/): Gemini Live, weather, radio, Home Assistan
 Key features:
 - Voice: server-side Gemini Live API ([docs/gemini-live.md](docs/gemini-live.md)), OpenAI Realtime API ([docs/realtime-voice.md](docs/realtime-voice.md)) and the official ChatGPT Voice browser bridge ([docs/voice-bridge.md](docs/voice-bridge.md)) with virtual PulseAudio endpoints, dedicated Chromium stream routing and `POST /v1/voice/bridge/probe`; local Whisper/Piper are removed.
 - Local TFLite wake recognizer: `scripts/wake-tflite.py` ([docs/wake-tflite.md](docs/wake-tflite.md)); the engine is chosen in the Web UI.
+- YouTube Music: `POST /v1/youtube/search` and `GET /v1/youtube/stream/{id}` (InnerTube search + kkdai/youtube audio/mp4 URL, station streams from `*.googlevideo.com` with bounded Range chunks; see [docs/youtube.md](docs/youtube.md)).
 - Station components: `GET/PUT /v1/components`, ESPHome API key and Sendspin PSK management (Web UI «Station components» page); values are stored in `state/components.json` (0600) and `state/secrets/`.
 
 ### License
@@ -144,6 +145,7 @@ docker compose ps
 Ключевые возможности:
 - Голос: серверный Gemini Live API ([docs/gemini-live.md](docs/gemini-live.md)), OpenAI Realtime API ([docs/realtime-voice.md](docs/realtime-voice.md)) и браузерный мост официального ChatGPT Voice ([docs/voice-bridge.md](docs/voice-bridge.md)) с виртуальными устройствами PulseAudio, маршрутизацией потоков выделенного Chromium и `POST /v1/voice/bridge/probe`; локальные Whisper/Piper удалены.
 - Локальный TFLite-распознаватель слова вызова: `scripts/wake-tflite.py` ([docs/wake-tflite.md](docs/wake-tflite.md)); движок выбирается в Web UI.
+- YouTube Music: `POST /v1/youtube/search` и `GET /v1/youtube/stream/{id}` (поиск InnerTube + `kkdai/youtube` для `audio/mp4`; станция качает с `*.googlevideo.com` диапазонами ≤1 МиБ; см. [docs/youtube.md](docs/youtube.md)).
 - Компоненты станции: `GET/PUT /v1/components`, управление API-ключом ESPHome и PSK Sendspin (страница Web UI «Компоненты станции»); значения хранятся в `state/components.json` (0600) и `state/secrets/`.
 
 ### Лицензия

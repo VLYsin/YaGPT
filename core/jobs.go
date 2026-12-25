@@ -26,6 +26,7 @@ type jobRequest struct {
 	MediaID      string `json:"media_id,omitempty"`
 	RadioID      string `json:"radio_id,omitempty"`
 	SoundCloudID string `json:"soundcloud_id,omitempty"`
+	YouTubeID    string `json:"youtube_id,omitempty"`
 	VolumeTarget string `json:"volume_target,omitempty"`
 	Tone         string `json:"tone,omitempty"`
 	TTL          *int   `json:"ttl_seconds,omitempty"`
@@ -40,6 +41,7 @@ type stationJob struct {
 	MediaID            string    `json:"media_id,omitempty"`
 	RadioID            string    `json:"radio_id,omitempty"`
 	SoundCloudID       string    `json:"soundcloud_id,omitempty"`
+	YouTubeID          string    `json:"youtube_id,omitempty"`
 	VolumeTarget       string    `json:"volume_target,omitempty"`
 	Tone               string    `json:"tone,omitempty"`
 	Created            time.Time `json:"created_at"`
@@ -73,7 +75,7 @@ func (r jobRequest) valid() bool {
 	if r.TTL != nil && (*r.TTL < 1 || *r.TTL > 3600) {
 		return false
 	}
-	if r.Operation != "say" && r.Text != "" || r.Operation != "media_play" && r.MediaID != "" || r.Operation != "radio_play" && r.RadioID != "" || r.Operation != "soundcloud_play" && r.SoundCloudID != "" {
+	if r.Operation != "say" && r.Text != "" || r.Operation != "media_play" && r.MediaID != "" || r.Operation != "radio_play" && r.RadioID != "" || r.Operation != "soundcloud_play" && r.SoundCloudID != "" || r.Operation != "youtube_play" && r.YouTubeID != "" {
 		return false
 	}
 	if r.Tone != "" && r.Operation != "alarm_tone_set" {
@@ -98,6 +100,8 @@ func (r jobRequest) valid() bool {
 		return r.Value == nil && radioID.MatchString(r.RadioID)
 	case "soundcloud_play":
 		return r.Value == nil && soundCloudIDOK(r.SoundCloudID)
+	case "youtube_play":
+		return r.Value == nil && youtubeIDOK(r.YouTubeID)
 	case "alarm_tone_set":
 		return r.Value == nil && (r.Tone == "soft" || r.Tone == "gentle" || r.Tone == "classic" || r.Tone == "bright")
 	case "listen", "listen_cancel", "dialog":
@@ -254,7 +258,7 @@ func (s *core) registerJobs(m *http.ServeMux, q *deviceJobQueue) {
 		if p.TTL != nil {
 			ttl = *p.TTL
 		}
-		j := stationJob{ID: hex.EncodeToString(bytes[:]), DeviceID: id, Operation: p.Operation, Value: p.Value, Text: p.Text, MediaID: p.MediaID, RadioID: p.RadioID, SoundCloudID: p.SoundCloudID, VolumeTarget: p.VolumeTarget, Tone: p.Tone, Created: now, Expires: now.Add(time.Duration(ttl) * time.Second), Status: "queued"}
+		j := stationJob{ID: hex.EncodeToString(bytes[:]), DeviceID: id, Operation: p.Operation, Value: p.Value, Text: p.Text, MediaID: p.MediaID, RadioID: p.RadioID, SoundCloudID: p.SoundCloudID, YouTubeID: p.YouTubeID, VolumeTarget: p.VolumeTarget, Tone: p.Tone, Created: now, Expires: now.Add(time.Duration(ttl) * time.Second), Status: "queued"}
 		rows := append([]stationJob(nil), q.rows...)
 		if len(rows) >= jobCap {
 			if inactive < 0 {

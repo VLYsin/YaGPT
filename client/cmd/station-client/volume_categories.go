@@ -10,6 +10,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 )
 
@@ -206,13 +207,24 @@ func playAtVolume(ctx context.Context, b []byte, percent int) error {
 	return play(ctx, scaleWAVPCM(b, percent))
 }
 
-func gstMusicPipeline(percent int) string {
-	const legacy = "fdsrc fd=0 ! mpegaudioparse ! mpg123audiodec ! audioconvert ! audioresample ! alsasink device=default"
+func gstMusicPipelineFor(mimeType string, percent int) string {
+	mpeg := []string{"fdsrc", "fd=0", "!", "mpegaudioparse", "!", "mpg123audiodec", "!", "audioconvert", "!", "audioresample"}
+	if mimeType == "audio/mp4" {
+		// Firmware GStreamer includes qtdemux, aacparse and faad (no Matroska demuxer).
+		mpeg = []string{"fdsrc", "fd=0", "!", "qtdemux", "!", "aacparse", "!", "faad", "!", "audioconvert", "!", "audioresample"}
+	} else if mimeType != "" && mimeType != "audio/mpeg" {
+		mpeg = []string{"fdsrc", "fd=0", "!", "mpegaudioparse", "!", "mpg123audiodec", "!", "audioconvert", "!", "audioresample"}
+	}
 	if percent < 0 {
 		percent = 100
 	}
-	if percent >= 100 {
-		return legacy
+	pipe := strings.Join(mpeg, " ")
+	if percent < 100 {
+		pipe += fmt.Sprintf(" ! volume volume=%.4f", float64(percent)/100)
 	}
-	return fmt.Sprintf("fdsrc fd=0 ! mpegaudioparse ! mpg123audiodec ! audioconvert ! audioresample ! volume volume=%.4f ! alsasink device=default", float64(percent)/100)
+	return pipe + " ! alsasink device=default"
+}
+
+func gstMusicPipeline(percent int) string {
+	return gstMusicPipelineFor("audio/mpeg", percent)
 }

@@ -10219,6 +10219,99 @@
           }
         }
       }
+    },
+    "/v1/youtube/status": {
+      "get": {
+        "summary": "Состояние YouTube Music",
+        "description": "Режим и доступность поиска и разрешения потока. Секреты не возвращаются.",
+        "tags": [
+          "Media"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Bearer token required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/youtube/search": {
+      "post": {
+        "summary": "Поиск YouTube Music",
+        "description": "Публичный поиск песен через InnerTube WEB_REMIX; возвращает до 5 треков.",
+        "tags": [
+          "Media"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Bearer token required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/youtube/stream/{id}": {
+      "get": {
+        "summary": "URL аудиопотока YouTube",
+        "description": "Возвращает подписанный URL audio/mp4 с googlevideo для станции; ?refresh=1 сбрасывает кэш и пересоздаёт клиент.",
+        "tags": [
+          "Media"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Bearer token required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   }
 }

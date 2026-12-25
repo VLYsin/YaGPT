@@ -11,8 +11,8 @@ import (
 // while the station is handling one voice turn. The display owns the clock
 // LED lease, so clock updates skip a tick while the phase is active.
 type wakePhase struct {
-	dir  string
-	done chan struct{}
+	dir   string
+	done  chan struct{}
 	stopF func()
 }
 

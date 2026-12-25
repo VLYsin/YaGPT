@@ -190,6 +190,11 @@ func (d *deviceGateway) handler(s *core, admin http.Handler) http.Handler {
 			target = strings.TrimPrefix(path, "/device")
 		case method == "GET" && strings.HasPrefix(path, "/device/v1/soundcloud/") && soundCloudIDOK(strings.TrimPrefix(path, "/device/v1/soundcloud/")):
 			target = "/v1/soundcloud/stream/" + strings.TrimPrefix(path, "/device/v1/soundcloud/")
+		case method == "GET" && strings.HasPrefix(path, "/device/v1/youtube/") && youtubeIDOK(strings.TrimPrefix(path, "/device/v1/youtube/")):
+			target = "/v1/youtube/stream/" + strings.TrimPrefix(path, "/device/v1/youtube/")
+			if r.URL.Query().Get("refresh") == "1" {
+				query.Set("refresh", "1")
+			}
 		case (method == "GET" || method == "HEAD") && strings.HasPrefix(path, "/device/v1/media/") && mediaIDOK(strings.TrimPrefix(path, "/device/v1/media/")):
 			target = strings.TrimPrefix(path, "/device")
 		case method == "POST" && path == "/device/v1/stt":

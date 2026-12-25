@@ -76,3 +76,15 @@ func TestScaleWAVPCMAndPipeline(t *testing.T) {
 		t.Fatal("default 100% pipeline changed", pipe)
 	}
 }
+
+func TestGstMusicPipelineForAAC(t *testing.T) {
+	pipe := gstMusicPipelineFor("audio/mp4", 30)
+	for _, want := range []string{"fdsrc fd=0", "qtdemux", "aacparse", "faad", "volume volume=0.3000", "alsasink device=default"} {
+		if !strings.Contains(pipe, want) {
+			t.Fatalf("AAC pipeline missing %q: %s", want, pipe)
+		}
+	}
+	if full := gstMusicPipelineFor("audio/mp4", 100); strings.Contains(full, " ! volume ") || !strings.Contains(full, "faad") {
+		t.Fatalf("AAC full-volume pipeline: %s", full)
+	}
+}

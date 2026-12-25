@@ -307,6 +307,8 @@ func playMusicTrack(ctx context.Context, s *core, h http.Handler, kind, id strin
 		job = map[string]any{"operation": "media_play", "media_id": id}
 	} else if kind == "soundcloud" {
 		job = map[string]any{"operation": "soundcloud_play", "soundcloud_id": id}
+	} else if kind == "youtube" {
+		job = map[string]any{"operation": "youtube_play", "youtube_id": id}
 	}
 	return queueVoiceJob(ctx, s, h, job)
 }
@@ -360,6 +362,9 @@ func stepMusic(ctx context.Context, s *core, h http.Handler, delta int) (kind, i
 	rp := filepath.Join(dataDir, "radio.json")
 	if cur.Kind == "soundcloud" {
 		return "", "", "", errors.New("soundcloud_queue_unavailable")
+	}
+	if cur.Kind == "youtube" {
+		return "", "", "", errors.New("youtube_queue_unavailable")
 	}
 	if cur.Kind == "media" {
 		items, e := listMediaItems(newMediaLibrary(md))
@@ -592,7 +597,10 @@ func (s *core) voiceTool(ctx context.Context, h http.Handler, name string, args 
 			kind, id, title = soundCloudByVoice(ctx, s, q)
 		}
 		if kind == "" {
-			return map[string]any{"ok": false, "error": "not_found", "message": "Ничего не найдено в локальной медиатеке, списке радио и SoundCloud."}, nil
+			kind, id, title = s.youtubeByVoice(ctx, q)
+		}
+		if kind == "" {
+			return map[string]any{"ok": false, "error": "not_found", "message": "Ничего не найдено в локальной медиатеке, списке радио, SoundCloud и YouTube Music."}, nil
 		}
 		if !playMusicTrack(ctx, s, h, kind, id) {
 			return map[string]any{"ok": false, "error": "station_unavailable", "message": "Станция не приняла команду воспроизведения."}, nil

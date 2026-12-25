@@ -31,6 +31,7 @@ YaGPT Client is the station side of the platform for **Yandex Station Mini 2, mo
 - `internal/esphomeapi` — ESPHome Native API framing, protobuf codec, voice-assistant server and Noise_NNpsk0 encryption (phase 2).
 - `internal/esphomevoice` — Voice Assistant satellite state machine, capture/TTS playback bridge and command-based audio (phase 2).
 - `internal/sendspin` — Sendspin identity, messages and binary primitives (phase 1) plus WebSocket/Noise KKpsk2 transport and player@v1 PCM client (phase 3).
+- Station music playback also handles YouTube Music (`youtube_play`): audio/mp4 fetched from `*.googlevideo.com` in ≤1 MiB Range chunks with URL refresh on 403, decoded by the firmware GStreamer `qtdemux ! aacparse ! faad` pipeline.
 - `station/` — init scripts and station service scripts.
 - `scripts/` — station lab and service scripts.
 - `btproxy/` — bt-proxy static binary, private bus config, init script and install/uninstall scripts (Bluetooth proxy for MPRIS players).
@@ -115,6 +116,7 @@ YaGPT Client — клиентская часть платформы для **С�
 - `internal/esphomeapi` — фрейминг, protobuf-кодек, сервер voice assistant и Noise_NNpsk0-шифрование ESPHome Native API (фаза 2).
 - `internal/esphomevoice` — автомат голосового спутника, мост захвата/TTS и командное аудио (фаза 2).
 - `internal/sendspin` — идентичность, сообщения и бинарные примитивы Sendspin (фаза 1) плюс WebSocket/Noise KKpsk2 транспорт и PCM-клиент player@v1 (фаза 3).
+- Воспроизведение музыки также поддерживает YouTube Music (`youtube_play`): `audio/mp4` с `*.googlevideo.com` качается диапазонами ≤1 МиБ с обновлением URL при 403 и декодируется пайплайном прошивки `qtdemux ! aacparse ! faad`.
 - `station/` — init-скрипты и служебные скрипты станции.
 - `scripts/` — лабораторные и сервисные скрипты станции.
 - `btproxy/` — статический бинарник bt-proxy, конфиг приватной шины, init-скрипт и скрипты install/uninstall (Bluetooth-прокси для MPRIS-плееров).
