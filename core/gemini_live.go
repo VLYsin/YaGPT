@@ -561,3 +561,134 @@ func registerGeminiVoice(s *core, mux *http.ServeMux) {
 		respond(w, 200, geminiStatus(newGeminiVoice(), s.voice, r.Context()))
 	}))
 }
+
+// Synthesize speaks a short text verbatim with the active Gemini Live voice.
+// It opens a text-only turn on the same live model (no tools, AUDIO response).
+func (g *geminiVoice) Synthesize(ctx context.Context, text string) ([]byte, error) {
+	if !ttsTextOK(strings.TrimSpace(text)) {
+		return nil, errTTSInvalid
+	}
+	key, e := g.loadKey()
+	if e != nil {
+		return nil, errGeminiNotConfigured
+	}
+	u, e := url.Parse(g.endpoint)
+	if e != nil {
+		return nil, errGeminiNotConfigured
+	}
+	q := u.Query()
+	q.Set("key", key)
+	u.RawQuery = q.Encode()
+	conn, _, e := websocket.Dial(ctx, u.String(), nil)
+	if e != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, errors.New("gemini websocket dial failed")
+	}
+	defer conn.CloseNow()
+	conn.SetReadLimit(32 << 20)
+	send := func(obj any) error {
+		b, e := json.Marshal(obj)
+		if e != nil {
+			return e
+		}
+		return conn.Write(ctx, websocket.MessageText, b)
+	}
+	setup := map[string]any{
+		"setup": map[string]any{
+			"model": "models/" + g.model,
+			"generationConfig": map[string]any{
+				"responseModalities": []string{"AUDIO"},
+				"speechConfig": map[string]any{
+					"languageCode": "ru-RU",
+					"voiceConfig": map[string]any{
+						"prebuiltVoiceConfig": map[string]any{"voiceName": g.voice},
+					},
+				},
+			},
+			"systemInstruction": map[string]any{
+				"parts": []map[string]any{{"text": "Ты озвучиваешь тексты объявлений. Произнеси текст пользователя дословно на языке оригинала, без пояснений и без своих добавлений."}},
+			},
+		},
+	}
+	if e = send(setup); e != nil {
+		return nil, errors.New("gemini setup failed")
+	}
+	if e = g.waitSetup(ctx, conn); e != nil {
+		return nil, e
+	}
+	if e = send(map[string]any{"clientContent": map[string]any{
+		"turns":        []map[string]any{{"role": "user", "parts": []map[string]any{{"text": text}}}},
+		"turnComplete": true,
+	}}); e != nil {
+		return nil, errors.New("gemini text send failed")
+	}
+	readCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
+	var out []byte
+	for {
+		typ, msg, e := conn.Read(readCtx)
+		if e != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			return nil, errors.New("gemini tts stream ended")
+		}
+		if typ != websocket.MessageText && typ != websocket.MessageBinary {
+			continue
+		}
+		var ev struct {
+			Error *struct {
+				Code    int    `json:"code"`
+				Status  string `json:"status"`
+				Message string `json:"message"`
+			} `json:"error"`
+			ServerContent *struct {
+				ModelTurn *struct {
+					Parts []struct {
+						InlineData *struct {
+							Data     string `json:"data"`
+							MimeType string `json:"mimeType"`
+						} `json:"inlineData"`
+					} `json:"parts"`
+				} `json:"modelTurn"`
+				TurnComplete bool `json:"turnComplete"`
+			} `json:"serverContent"`
+		}
+		if json.Unmarshal(msg, &ev) != nil {
+			continue
+		}
+		if ev.Error != nil {
+			log.Printf("gemini tts error: code=%d status=%q", ev.Error.Code, sanitizeVoiceText(ev.Error.Status))
+			if ev.Error.Code == 401 || ev.Error.Code == 403 || strings.Contains(strings.ToLower(ev.Error.Message), "api key") {
+				return nil, errGeminiNotConfigured
+			}
+			return nil, errors.New("gemini tts api error")
+		}
+		if ev.ServerContent != nil {
+			if ev.ServerContent.ModelTurn != nil {
+				for _, part := range ev.ServerContent.ModelTurn.Parts {
+					if part.InlineData == nil || !strings.HasPrefix(part.InlineData.MimeType, "audio/") {
+						continue
+					}
+					b, e := base64.StdEncoding.DecodeString(part.InlineData.Data)
+					if e != nil {
+						return nil, errors.New("gemini invalid audio")
+					}
+					if len(out)+len(b) > maxReply {
+						return nil, errors.New("gemini response too large")
+					}
+					out = append(out, b...)
+				}
+			}
+			if ev.ServerContent.TurnComplete {
+				if len(out) == 0 {
+					return nil, errRealtimeNoAudio
+				}
+				reply := resamplePCM16(out, 24000, bridgeRate)
+				return encodePCMWAV(reply, bridgeRate), nil
+			}
+		}
+	}
+}

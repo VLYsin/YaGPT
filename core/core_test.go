@@ -40,7 +40,7 @@ func TestAPI(t *testing.T) {
 		auth               bool
 		status             int
 	}{
-		{"GET", "/healthz", "", false, 200}, {"GET", "/openapi.json", "", false, 200}, {"GET", "/swagger/", "", false, 200}, {"GET", "/v1/status", "", false, 401}, {"GET", "/v1/status", "", true, 200}, {"GET", "/v1/providers", "", true, 200}, {"POST", "/v1/chat", `{"provider":"mock","text":"привет"}`, true, 200}, {"POST", "/v1/chat", `{"text":"привет"}`, true, 400}, {"POST", "/v1/chat", `{"provider":"invalid","text":"hi"}`, true, 400}, {"POST", "/v1/chat", `{"provider":"chatgpt","text":"hi"}`, true, 409}, {"POST", "/v1/tts", `{"text":"привет"}`, true, 410}, {"POST", "/v1/tts", `{"text":""}`, true, 410}, {"POST", "/v1/stt", "bad", true, 410}, {"POST", "/v1/voice", "bad", true, 400}}
+		{"GET", "/healthz", "", false, 200}, {"GET", "/openapi.json", "", false, 200}, {"GET", "/swagger/", "", false, 200}, {"GET", "/v1/status", "", false, 401}, {"GET", "/v1/status", "", true, 200}, {"GET", "/v1/providers", "", true, 200}, {"POST", "/v1/chat", `{"provider":"mock","text":"привет"}`, true, 200}, {"POST", "/v1/chat", `{"text":"привет"}`, true, 400}, {"POST", "/v1/chat", `{"provider":"invalid","text":"hi"}`, true, 400}, {"POST", "/v1/chat", `{"provider":"chatgpt","text":"hi"}`, true, 409}, {"POST", "/v1/tts", `{"text":"привет"}`, true, 503}, {"POST", "/v1/tts", `{"text":""}`, true, 400}, {"POST", "/v1/stt", "bad", true, 410}, {"POST", "/v1/voice", "bad", true, 400}}
 	for _, v := range cases {
 		w := call(c, v.method, v.path, v.body, v.auth)
 		if w.Code != v.status {

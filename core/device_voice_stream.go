@@ -33,16 +33,24 @@ func (d *deviceGateway) turnStream(s *core, h http.Handler, c deviceConfig, w ht
 		if len(v) == 1 && k == "session_id" && mediaIDOK(v[0]) {
 			continue
 		}
-		fail(w, 400, "invalid_turn_options", "Only session_id and execute=false are supported")
+		if len(v) == 1 && k == "engine" && (v[0] == "gemini" || v[0] == "gpt" || v[0] == "chatgpt") {
+			continue
+		}
+		fail(w, 400, "invalid_turn_options", "Only session_id, engine and execute=false are supported")
 		return
 	}
+	engine := opts.Get("engine")
 	s.work(w, r, func(ctx context.Context) {
 		start := time.Now()
 		d.turnCount.Add(1)
 		outcome := "error"
+		provider := "chatgpt_voice"
+		if engine == "gemini" {
+			provider = "gemini_live"
+		}
 		defer func() {
 			d.turnLastMS.Store(uint64(time.Since(start).Milliseconds()))
-			s.events.record("turn", outcome, time.Since(start), c.ID, "chatgpt_voice", "")
+			s.events.record("turn", outcome, time.Since(start), c.ID, provider, "")
 		}()
 		if ctx.Err() != nil {
 			fail(w, 408, "turn_cancelled", "Turn cancelled")
@@ -53,7 +61,7 @@ func (d *deviceGateway) turnStream(s *core, h http.Handler, c deviceConfig, w ht
 			fail(w, 400, "invalid_audio", "Expected mono PCM16 16 kHz WAV, up to 20 seconds")
 			return
 		}
-		reply, e := s.exchangeVoice(ctx, audio, h)
+		reply, e := s.exchangeVoiceEngine(ctx, audio, h, engine)
 		if ctx.Err() != nil {
 			fail(w, 408, "turn_cancelled", "Turn cancelled")
 			return

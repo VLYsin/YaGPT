@@ -1952,13 +1952,35 @@
     },
     "/v1/tts": {
       "post": {
-        "summary": "Отключено: локальное синтез удалено",
+        "summary": "Озвучка текста для Jarvis",
+        "description": "Возвращает WAV 16 кГц моно (audio/wav). Требует явного YAGPT_TTS_ENGINE=gemini_live|realtime_api; активный диалоговый ассистент не используется. По умолчанию 503 tts_unavailable.",
         "tags": [
           "Voice"
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Synthesis"
+              }
+            }
+          }
+        },
         "responses": {
-          "410": {
-            "description": "Local speech processing removed",
+          "200": {
+            "description": "WAV audio",
+            "content": {
+              "audio/wav": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid text payload",
             "content": {
               "application/json": {
                 "schema": {
@@ -1976,19 +1998,28 @@
                 }
               }
             }
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Synthesis"
+          },
+          "502": {
+            "description": "Synthesis failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Jarvis TTS is disabled or not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
               }
             }
           }
-        },
-        "description": "Возвращает 410 voice_disabled. Голос идёт только через официальный ChatGPT Voice."
+        }
       }
     },
     "/v1/voice": {
@@ -10302,6 +10333,80 @@
           },
           "401": {
             "description": "Bearer token required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/announce": {
+      "post": {
+        "summary": "Объявление на станции (Jarvis)",
+        "description": "Ставит в очередь задания volume_set (необязательно) и say; станция озвучивает текст через /device/v1/tts. Требует включённый Jarvis TTS.",
+        "tags": [
+          "Voice"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string"
+                  },
+                  "volume": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  }
+                },
+                "required": [
+                  "text"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Queued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid announce payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Bearer token required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Jarvis TTS disabled or station unavailable",
             "content": {
               "application/json": {
                 "schema": {

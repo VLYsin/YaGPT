@@ -307,3 +307,114 @@ func resamplePCM16(pcm []byte, from, to int) []byte {
 	}
 	return out
 }
+
+// Synthesize speaks a short text verbatim with the active Realtime API voice.
+func (v *realtimeVoice) Synthesize(ctx context.Context, text string) ([]byte, error) {
+	if !ttsTextOK(strings.TrimSpace(text)) {
+		return nil, errTTSInvalid
+	}
+	key, e := v.loadKey()
+	if e != nil {
+		return nil, errRealtimeNotConfigured
+	}
+	u, e := url.Parse(v.endpoint)
+	if e != nil {
+		return nil, errRealtimeNotConfigured
+	}
+	q := u.Query()
+	q.Set("model", v.model)
+	u.RawQuery = q.Encode()
+	conn, _, e := websocket.Dial(ctx, u.String(), &websocket.DialOptions{
+		HTTPHeader: http.Header{"Authorization": []string{"Bearer " + key}},
+	})
+	if e != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, errors.New("realtime dial failed")
+	}
+	defer conn.CloseNow()
+	conn.SetReadLimit(16 << 20)
+	send := func(obj any) error {
+		b, e := json.Marshal(obj)
+		if e != nil {
+			return e
+		}
+		return conn.Write(ctx, websocket.MessageText, b)
+	}
+	payload := v.sessionPayload()
+	if sess, ok := payload["session"].(map[string]any); ok {
+		sess["instructions"] = "Ты озвучиваешь тексты объявлений. Произнеси текст пользователя дословно на языке оригинала, без пояснений и без своих добавлений."
+		if v.schema == "legacy" {
+			sess["modalities"] = []string{"audio"}
+		} else {
+			sess["output_modalities"] = []string{"audio"}
+		}
+	}
+	if e = send(payload); e != nil {
+		return nil, errRealtimeNotConfigured
+	}
+	if e = send(map[string]any{
+		"type": "conversation.item.create",
+		"item": map[string]any{
+			"type":    "message",
+			"role":    "user",
+			"content": []map[string]any{{"type": "input_text", "text": text}},
+		},
+	}); e != nil {
+		return nil, errors.New("realtime item failed")
+	}
+	if e = send(map[string]any{"type": "response.create"}); e != nil {
+		return nil, errors.New("realtime response failed")
+	}
+	var out []byte
+	for {
+		typ, msg, e := conn.Read(ctx)
+		if e != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			return nil, errors.New("realtime tts stream ended")
+		}
+		if typ != websocket.MessageText {
+			continue
+		}
+		var ev struct {
+			Type  string `json:"type"`
+			Delta string `json:"delta"`
+			Error *struct {
+				Type    string `json:"type"`
+				Code    string `json:"code"`
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if json.Unmarshal(msg, &ev) != nil {
+			continue
+		}
+		switch ev.Type {
+		case "response.audio.delta", "response.output_audio.delta":
+			chunk, e := base64.StdEncoding.DecodeString(ev.Delta)
+			if e != nil {
+				return nil, errors.New("realtime invalid audio delta")
+			}
+			if len(out)+len(chunk) > maxReply {
+				return nil, errors.New("realtime response too large")
+			}
+			out = append(out, chunk...)
+		case "response.done":
+			if len(out) == 0 {
+				return nil, errRealtimeNoAudio
+			}
+			reply := resamplePCM16(out, 24000, bridgeRate)
+			return encodePCMWAV(reply, bridgeRate), nil
+		case "error":
+			if ev.Error != nil {
+				log.Printf("realtime tts error: code=%q type=%q", sanitizeVoiceText(ev.Error.Code), sanitizeVoiceText(ev.Error.Type))
+				if ev.Error.Code == "invalid_api_key" {
+					return nil, errRealtimeNotConfigured
+				}
+			}
+			return nil, errors.New("realtime tts api error")
+		}
+	}
+}

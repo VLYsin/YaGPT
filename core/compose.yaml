@@ -23,6 +23,8 @@ services:
       GOMAXPROCS: "1"
       YAGPT_CONTAINER_CALLBACK: "1"
       YAGPT_VOICE_BRIDGE: "1"
+      YAGPT_VOICE_ENGINE: "${YAGPT_VOICE_ENGINE:-}"
+      YAGPT_TTS_ENGINE: "${YAGPT_TTS_ENGINE:-}"
       YAGPT_WAKE_ASR_URL: "http://172.17.0.1:18782/recognize"
       PULSE_SERVER: "unix:/run/pulse/native"
       PULSE_COOKIE: "/run/pulse-cookie"

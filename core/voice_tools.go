@@ -966,6 +966,11 @@ func (s *core) exchangeVoiceEngine(ctx context.Context, wav []byte, h http.Handl
 		}); ok {
 			return er.ExchangeWithEngine(ctx, wav, tool, engine)
 		}
+		// Explicit wake engine must never be served by a different assistant.
+		if strings.EqualFold(engine, "gemini") {
+			return nil, errGeminiNotConfigured
+		}
+		return nil, errVoiceBridgeUnavailable
 	}
 	if tv, ok := s.voice.(interface {
 		ExchangeWithTools(context.Context, []byte, voiceToolFunc) ([]byte, error)

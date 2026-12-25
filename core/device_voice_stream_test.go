@@ -9,6 +9,23 @@ import (
 	"testing"
 )
 
+type routeVoiceMock struct {
+	engine      string
+	engineCalls int
+	calls       int
+}
+
+func (m *routeVoiceMock) Exchange(ctx context.Context, b []byte) ([]byte, error) {
+	m.calls++
+	return turnWAV(), nil
+}
+func (m *routeVoiceMock) Ready(context.Context) bool { return true }
+func (m *routeVoiceMock) ExchangeWithEngine(ctx context.Context, b []byte, tool voiceToolFunc, engine string) ([]byte, error) {
+	m.engineCalls++
+	m.engine = engine
+	return turnWAV(), nil
+}
+
 func TestDeviceChatStreamBridge(t *testing.T) {
 	c := testCore(t)
 	d := &deviceGateway{}
@@ -25,7 +42,7 @@ func TestDeviceChatStreamBridge(t *testing.T) {
 		return w
 	}
 	ctx := context.Background()
-	for _, opt := range []string{"?execute=true", "?provider=mock", "?session_id=", "?execute=false&execute=false"} {
+	for _, opt := range []string{"?execute=true", "?provider=mock", "?session_id=", "?execute=false&execute=false", "?engine=bad", "?engine="} {
 		if w := run(opt, ctx, turnWAV()); w.Code != 400 {
 			t.Fatalf("%s: %v", opt, w.Code)
 		}
@@ -48,6 +65,23 @@ func TestDeviceChatStreamBridge(t *testing.T) {
 	v.err = errVoiceBridgeUnavailable
 	if w = run("", ctx, turnWAV()); w.Code != 503 {
 		t.Fatal(w.Code)
+	}
+	// An explicit wake engine is passed through and never falls back to Exchange.
+	before := v.calls
+	if w = run("?engine=gpt", ctx, turnWAV()); w.Code != 503 || v.calls != before {
+		t.Fatalf("gpt without engine support: %d calls %d->%d", w.Code, before, v.calls)
+	}
+	rv := &routeVoiceMock{}
+	c.voice = rv
+	for _, tc := range []struct{ q, want string }{{"?engine=gpt", "gpt"}, {"?engine=gemini", "gemini"}, {"?engine=chatgpt", "chatgpt"}} {
+		w = run(tc.q, ctx, turnWAV())
+		if w.Code != 200 || rv.engine != tc.want || rv.engineCalls != 1 {
+			t.Fatalf("%s: code=%d engine=%q calls=%d body=%s", tc.q, w.Code, rv.engine, rv.engineCalls, w.Body.String())
+		}
+		rv.engine, rv.engineCalls = "", 0
+	}
+	if w = run("", ctx, turnWAV()); w.Code != 200 || rv.engineCalls != 0 || rv.calls != 1 {
+		t.Fatalf("auto route: %d engineCalls=%d calls=%d", w.Code, rv.engineCalls, rv.calls)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()

@@ -280,9 +280,8 @@ func (s *core) handler() http.Handler {
 	mux.HandleFunc("POST /v1/stt", s.protected(func(w http.ResponseWriter, r *http.Request) {
 		fail(w, 410, "voice_disabled", "Локальное распознавание отключено; используется ChatGPT Voice через мост")
 	}))
-	mux.HandleFunc("POST /v1/tts", s.protected(func(w http.ResponseWriter, r *http.Request) {
-		fail(w, 410, "voice_disabled", "Локальный синтез отключён; используется ChatGPT Voice через мост")
-	}))
+	mux.HandleFunc("POST /v1/tts", s.protected(s.ttsHandler))
+	mux.HandleFunc("POST /v1/announce", s.protected(s.announceHandler))
 	mux.HandleFunc("POST /v1/voice", s.protected(func(w http.ResponseWriter, r *http.Request) {
 		s.work(w, r, func(ctx context.Context) {
 			b, ok := audio(w, r)
