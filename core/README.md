@@ -62,6 +62,11 @@ Runtime data lives in `state/` and is never committed: API and device tokens, pr
 
 Detailed notes are in [docs/](docs/): Gemini Live, weather, radio, Home Assistant, alarms, wake server, station protocol, provisioning and others.
 
+Key features:
+- Voice: server-side Gemini Live API ([docs/gemini-live.md](docs/gemini-live.md)), OpenAI Realtime API ([docs/realtime-voice.md](docs/realtime-voice.md)) and the official ChatGPT Voice browser bridge ([docs/voice-bridge.md](docs/voice-bridge.md)) with virtual PulseAudio endpoints, dedicated Chromium stream routing and `POST /v1/voice/bridge/probe`; local Whisper/Piper are removed.
+- Local TFLite wake recognizer: `scripts/wake-tflite.py` ([docs/wake-tflite.md](docs/wake-tflite.md)); the engine is chosen in the Web UI.
+- Station components: `GET/PUT /v1/components`, ESPHome API key and Sendspin PSK management (Web UI «Station components» page); values are stored in `state/components.json` (0600) and `state/secrets/`.
+
 ### License
 
 MIT License — see [LICENSE](../LICENSE).
@@ -135,6 +140,11 @@ docker compose ps
 ### Документация
 
 Подробные заметки — в [docs/](docs/): Gemini Live, погода, радио, Home Assistant, будильники, wake-сервер, протокол станции, подготовка устройств и другое.
+
+Ключевые возможности:
+- Голос: серверный Gemini Live API ([docs/gemini-live.md](docs/gemini-live.md)), OpenAI Realtime API ([docs/realtime-voice.md](docs/realtime-voice.md)) и браузерный мост официального ChatGPT Voice ([docs/voice-bridge.md](docs/voice-bridge.md)) с виртуальными устройствами PulseAudio, маршрутизацией потоков выделенного Chromium и `POST /v1/voice/bridge/probe`; локальные Whisper/Piper удалены.
+- Локальный TFLite-распознаватель слова вызова: `scripts/wake-tflite.py` ([docs/wake-tflite.md](docs/wake-tflite.md)); движок выбирается в Web UI.
+- Компоненты станции: `GET/PUT /v1/components`, управление API-ключом ESPHome и PSK Sendspin (страница Web UI «Компоненты станции»); значения хранятся в `state/components.json` (0600) и `state/secrets/`.
 
 ### Лицензия
 
