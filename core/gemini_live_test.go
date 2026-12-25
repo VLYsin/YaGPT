@@ -188,3 +188,83 @@ func TestGeminiKeyEndpoints(t *testing.T) {
 		t.Fatalf("key file still exists: %v", err)
 	}
 }
+
+func TestGeminiLiveRetryAfterNoResponse(t *testing.T) {
+	var mu sync.Mutex
+	models := []string{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer c.CloseNow()
+		ctx := r.Context()
+		model := ""
+		write := func(v any) {
+			b, _ := json.Marshal(v)
+			_ = c.Write(ctx, websocket.MessageText, b)
+		}
+		for {
+			typ, msg, err := c.Read(ctx)
+			if err != nil {
+				return
+			}
+			if typ != websocket.MessageText {
+				continue
+			}
+			var ev map[string]any
+			if json.Unmarshal(msg, &ev) != nil {
+				return
+			}
+			if st, ok := ev["setup"].(map[string]any); ok {
+				model, _ = st["model"].(string)
+				mu.Lock()
+				models = append(models, model)
+				mu.Unlock()
+				write(map[string]any{"setupComplete": map[string]any{}})
+				continue
+			}
+			if ri, ok := ev["realtimeInput"].(map[string]any); ok {
+				if v, ok := ri["audioStreamEnd"].(bool); ok && v {
+					if strings.Contains(model, "fallback") {
+						pcm := make([]byte, 12000)
+						for i := 1; i < len(pcm); i += 2 {
+							pcm[i] = 0x20
+						}
+						write(map[string]any{"serverContent": map[string]any{
+							"modelTurn": map[string]any{"parts": []any{map[string]any{"inlineData": map[string]any{
+								"mimeType": "audio/pcm;rate=24000", "data": base64.StdEncoding.EncodeToString(pcm),
+							}}}},
+							"turnComplete": true,
+						}})
+						return
+					}
+					// Primary model accepts the audio but never replies.
+				}
+			}
+		}
+	}))
+	defer srv.Close()
+	keyFile := filepath.Join(t.TempDir(), "gemini-key")
+	if err := os.WriteFile(keyFile, []byte("test-key"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("YAGPT_GEMINI_FIRST_TIMEOUT_MS", "120")
+	t.Setenv("YAGPT_GEMINI_FALLBACK_MODEL", "fallback-live")
+	g := &geminiVoice{
+		keyPath: keyFile, endpoint: strings.Replace(srv.URL, "http", "ws", 1),
+		model: "primary-live", voice: "Puck", instructions: "test",
+	}
+	out, err := g.Exchange(context.Background(), turnWAV())
+	if err != nil {
+		t.Fatalf("retry exchange failed: %v", err)
+	}
+	if pcm, rate, err := wavPCM16(out); err != nil || rate != 16000 || len(pcm) == 0 {
+		t.Fatalf("invalid reply wav rate=%d len=%d err=%v", rate, len(pcm), err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(models) != 2 || models[0] != "models/primary-live" || models[1] != "models/fallback-live" {
+		t.Fatalf("models: %v", models)
+	}
+}

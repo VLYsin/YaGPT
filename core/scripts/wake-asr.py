@@ -12,6 +12,7 @@ import os
 import re
 import subprocess
 import tempfile
+import time
 import threading
 import wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -98,6 +99,7 @@ def recognize(pcm: bytes) -> str:
 
 
 _whisper_last = ""
+_whisper_ms = 0.0
 
 
 def _norm(text: str) -> str:
@@ -114,7 +116,7 @@ def _whisper_text(wav: bytes, model_path: str = "") -> str:
         with tempfile.NamedTemporaryFile(dir=d, suffix=".wav", delete=False) as f:
             f.write(wav)
             path = f.name
-        p = subprocess.run([WHISPER_BIN, "-m", model_path, "-f", path, "-l", "ru", "-nt", "-np"], capture_output=True, text=True, timeout=6)
+        p = subprocess.run([WHISPER_BIN, "-m", model_path, "-bs", "5", "-bo", "5", "-t", "8", "-f", path, "-l", "ru", "-nt", "-np"], capture_output=True, text=True, timeout=6)
         lines = [l.strip() for l in p.stdout.splitlines() if l.strip()]
         return lines[-1] if lines else ""
     except Exception:
@@ -182,21 +184,36 @@ _WAKE_PREFIXES = ("джемини", "джимини", "гемини", "жеми�
 def _wake_prefix_ok(n: str) -> bool:
     """Whisper may mishear the wake word at the start of a glued phrase.
 
-    Accept only if the opening 5-7 letters are within one edit of a known wake
-    word; unrelated long phrases are still rejected.
+    Compare the consonant skeleton of the opening syllables: "джемини",
+    "джамини", "джамене", "джимни" all give "джмн"; "гемини" gives "гмн".
+    Unrelated long phrases are still rejected.
     """
     if len(n) < 5:
         return False
-    for target in _WAKE_PREFIXES:
-        for size in range(5, min(len(n), len(target)) + 1):
-            if _edit_distance(n[:size], target[:size], 1) <= 1:
-                return True
-    return False
+    head = n[:10]
+    if head.startswith(("gemini", "gemeni", "gemni", "jimini", "jimny")):
+        return True
+    cons = re.sub(r"[аеёиоуыэюяьъ]", "", head)
+    return cons.startswith(("джмн", "гмн", "жмн"))
 
 
 def classify(vtext: str, wav: bytes) -> str:
+    global _whisper_last, _whisper_ms
+    _whisper_last = ""
+    _whisper_ms = 0.0
+    # Whisper is expensive; only run it when the restricted Vosk grammar produced
+    # a candidate. Background speech (TV/music) usually yields an empty result.
+    # Exception: very short utterances may be a lone wake word missed by Vosk.
+    vtxt = (vtext or "").strip()
+    short = False
+    if not vtxt:
+        dur_ms = max(0, (len(wav) - 44)) * 1000 // (2 * 16000)
+        if dur_ms < 200 or dur_ms > 1200:
+            return ""
+        short = True
+    t0 = time.monotonic()
     wraw = _whisper_text(wav)
-    global _whisper_last
+    _whisper_ms = (time.monotonic() - t0) * 1000.0
     _whisper_last = wraw
     wn = _norm(wraw)
     words = wraw.lower().split()
@@ -213,6 +230,9 @@ def classify(vtext: str, wav: bytes) -> str:
     if _wake_prefix_ok(wn):
         # Whisper hears the wake word at the start even if Vosk split it ("джи").
         return "гемини"
+    if short:
+        # Vosk was empty: only wake words are accepted from this fallback path.
+        return ""
     vk_wake = _kind(vtext)
     if vk_wake == "gemini" and wn and (len(wn) <= 8 or _wake_prefix_ok(wn)):
         # The operator's voice is often transcribed by Whisper as a short word
@@ -248,7 +268,7 @@ def classify(vtext: str, wav: bytes) -> str:
 
 def classify_logged(vtext: str, wav: bytes) -> str:
     text = classify(vtext, wav)
-    print("wake-asr: vosk=%r whisper_norm=%r -> %r" % (vtext, _norm(_whisper_last), text), flush=True)
+    print("wake-asr: vosk=%r whisper_norm=%r -> %r (whisper_ms=%d)" % (vtext, _norm(_whisper_last), text, int(_whisper_ms)), flush=True)
     return text
 
 

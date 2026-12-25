@@ -22,6 +22,13 @@ curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:18780/v1/status
 
 После сохранения ключа новый голосовой запрос сразу использует Gemini (перезапуск не нужен). Удалить ключ можно кнопкой «Удалить ключ» или `DELETE /v1/voice/gemini/key`.
 
+## Таймауты и повтор (25.12.2026)
+
+- Ожидание первого события после отправки аудио ограничено 6 с (`YAGPT_GEMINI_FIRST_TIMEOUT_MS`); раньше зависший обмен висел до таймаута станции (25 с) и повторялся, из-за чего ответ приходил через 30–50 с.
+- При таймауте/обрыве/отсутствии аудио Core автоматически повторяет обмен один раз с резервной моделью (`YAGPT_GEMINI_FALLBACK_MODEL`, по умолчанию `gemini-2.5-flash-native-audio-preview-09-2025`). Если текущая модель уже совпадает с резервной, повторяется та же модель.
+- Таймаут setup — 6 с (`YAGPT_GEMINI_SETUP_TIMEOUT_MS`), ожидание ответа после tool-response — 20 с (`YAGPT_GEMINI_TOOL_TIMEOUT_MS`).
+- Станция делает один запрос с общим таймаутом 20 с; повтор теперь выполняет Core. В debug-логи добавлены `setup complete ms=`, `audio sent bytes=`, `first audio ms=` и `tool call handled count=`.
+
 ## Модель и голос
 
 - Модель по умолчанию: `gemini-4-live`. Переопределение: `YAGPT_GEMINI_MODEL` (например `gemini-2.5-flash-native-audio-preview-09-2025`).

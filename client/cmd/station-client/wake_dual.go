@@ -170,15 +170,14 @@ func wakeTurn(ctx context.Context, c *client, wav []byte, kind string) bool {
 	if !audioIdle() {
 		return false
 	}
+	// Core retries Gemini Live internally (with a short first-event timeout), so
+	// the station performs a single turn request; 20s bounds the whole exchange.
 	attempts := 1
-	if kind == "gemini" {
-		attempts = 2
-	}
 	var reply []byte
 	var lastErr error
 	for i := 0; i < attempts && ctx.Err() == nil; i++ {
 		logDebugf("wake turn request: kind=%s bytes=%d attempt=%d", kind, len(wav), i+1)
-		tctx, cancel := context.WithTimeout(ctx, 25*time.Second)
+		tctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 		think := startWakePhase(tctx, "THINKING")
 		reply, e = c.turnEngine(tctx, wav, false, kind)
 		think.stop()

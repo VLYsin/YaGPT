@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -26,6 +27,7 @@ type geminiVoice struct {
 }
 
 var errGeminiNotConfigured = errors.New("gemini live api key is not configured")
+var errGeminiTimeout = errors.New("gemini response timeout")
 
 type voiceToolFunc func(ctx context.Context, name string, args map[string]any) (map[string]any, error)
 
@@ -253,7 +255,48 @@ func (g *geminiVoice) Exchange(ctx context.Context, wav []byte) ([]byte, error) 
 	return g.ExchangeWithTools(ctx, wav, nil)
 }
 
+func geminiFallbackModel() string {
+	if v := strings.TrimSpace(os.Getenv("YAGPT_GEMINI_FALLBACK_MODEL")); v != "" {
+		return v
+	}
+	return "gemini-2.5-flash-native-audio-preview-09-2025"
+}
+
+func geminiWaitEnv(name string, def time.Duration) time.Duration {
+	if v := strings.TrimSpace(os.Getenv(name)); v != "" {
+		if ms, err := strconv.Atoi(v); err == nil && ms > 0 {
+			return time.Duration(ms) * time.Millisecond
+		}
+	}
+	return def
+}
+
+func geminiRetryable(err error) bool {
+	if err == nil || errors.Is(err, errGeminiNotConfigured) {
+		return false
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	return true
+}
+
 func (g *geminiVoice) ExchangeWithTools(ctx context.Context, wav []byte, tool voiceToolFunc) ([]byte, error) {
+	out, err := g.exchangeOnce(ctx, wav, tool)
+	if err != nil && ctx.Err() == nil && geminiRetryable(err) {
+		next := g.model
+		if fb := geminiFallbackModel(); fb != "" && fb != next {
+			next = fb
+		}
+		logWarnf("gemini: retrying exchange after error (%v) model=%s", err, next)
+		g2 := *g
+		g2.model = next
+		return g2.exchangeOnce(ctx, wav, tool)
+	}
+	return out, err
+}
+
+func (g *geminiVoice) exchangeOnce(ctx context.Context, wav []byte, tool voiceToolFunc) ([]byte, error) {
 	start := time.Now()
 	if validWav(wav, true) != nil {
 		return nil, errWav
@@ -299,7 +342,7 @@ func (g *geminiVoice) ExchangeWithTools(ctx context.Context, wav []byte, tool vo
 		logWarnf("gemini: setup failed: %v", e)
 		return nil, e
 	}
-	logDebugf("gemini: setup complete model=%s", g.model)
+	logDebugf("gemini: setup complete model=%s ms=%d", g.model, time.Since(start).Milliseconds())
 	const chunk = 32000
 	for off := 0; off < len(pcm); off += chunk {
 		end := off + chunk
@@ -320,25 +363,32 @@ func (g *geminiVoice) ExchangeWithTools(ctx context.Context, wav []byte, tool vo
 	if e = send(map[string]any{"realtimeInput": map[string]any{"audioStreamEnd": true}}); e != nil {
 		return nil, errors.New("gemini stream end failed")
 	}
+	logDebugf("gemini: audio sent bytes=%d ms=%d", len(pcm), time.Since(start).Milliseconds())
 
 	var out []byte
-	readCtx := ctx
-	var cancelRead context.CancelFunc
-	defer func() {
-		if cancelRead != nil {
-			cancelRead()
-		}
-	}()
 	afterTool := false
+	firstEvent := true
+	firstAudio := false
 	for {
+		wait := geminiWaitEnv("YAGPT_GEMINI_FIRST_TIMEOUT_MS", 6*time.Second)
+		if afterTool {
+			wait = geminiWaitEnv("YAGPT_GEMINI_TOOL_TIMEOUT_MS", 20*time.Second)
+		}
+		readCtx, cancelRead := context.WithTimeout(ctx, wait)
 		typ, msg, e := conn.Read(readCtx)
+		cancelRead()
 		if e != nil {
 			logWarnf("gemini: exchange ended after %d ms: %s", time.Since(start).Milliseconds(), sanitizeVoiceText(e.Error()))
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
+			if firstEvent {
+				logWarnf("gemini: no response within %d ms (model=%s)", wait.Milliseconds(), g.model)
+				return nil, errGeminiTimeout
+			}
 			return nil, errors.New("gemini stream ended")
 		}
+		firstEvent = false
 		if typ != websocket.MessageText && typ != websocket.MessageBinary {
 			continue
 		}
@@ -401,9 +451,7 @@ func (g *geminiVoice) ExchangeWithTools(ctx context.Context, wav []byte, tool vo
 				return nil, errors.New("gemini tool response failed")
 			}
 			afterTool = true
-			if cancelRead == nil {
-				readCtx, cancelRead = context.WithTimeout(ctx, 25*time.Second)
-			}
+			logDebugf("gemini: tool call handled count=%d", len(tc.ToolCall.FunctionCalls))
 			continue
 		}
 		if ev.ServerContent != nil {
@@ -419,6 +467,11 @@ func (g *geminiVoice) ExchangeWithTools(ctx context.Context, wav []byte, tool vo
 					if len(out)+len(b) > maxReply {
 						return nil, errors.New("gemini response too large")
 					}
+					if !firstAudio {
+						firstAudio = true
+						logDebugf("gemini: first audio ms=%d", time.Since(start).Milliseconds())
+					}
+					afterTool = false
 					out = append(out, b...)
 				}
 			}
@@ -439,7 +492,7 @@ func (g *geminiVoice) ExchangeWithTools(ctx context.Context, wav []byte, tool vo
 }
 
 func (g *geminiVoice) waitSetup(ctx context.Context, conn *websocket.Conn) error {
-	setupCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	setupCtx, cancel := context.WithTimeout(ctx, geminiWaitEnv("YAGPT_GEMINI_SETUP_TIMEOUT_MS", 6*time.Second))
 	defer cancel()
 	for {
 		typ, msg, e := conn.Read(setupCtx)
