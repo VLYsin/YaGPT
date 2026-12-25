@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -163,8 +162,10 @@ func (v *realtimeVoice) Exchange(ctx context.Context, wav []byte) ([]byte, error
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
+		logWarnf("realtime: dial failed: %s", sanitizeVoiceText(e.Error()))
 		return nil, fmt.Errorf("realtime dial failed")
 	}
+	logDebugf("realtime: ws connected model=%s schema=%s", v.model, v.schema)
 	defer conn.CloseNow()
 	conn.SetReadLimit(16 << 20)
 
@@ -231,13 +232,15 @@ func (v *realtimeVoice) Exchange(ctx context.Context, wav []byte) ([]byte, error
 			out = append(out, chunk...)
 		case "response.done":
 			if len(out) == 0 {
+				logWarnf("realtime: response without audio")
 				return nil, errRealtimeNoAudio
 			}
+			logInfof("realtime: reply ok bytes=%d", len(out))
 			reply := resamplePCM16(out, 24000, bridgeRate)
 			return encodePCMWAV(reply, bridgeRate), nil
 		case "error":
 			if ev.Error != nil {
-				log.Printf("realtime api error: code=%q type=%q", sanitizeVoiceText(ev.Error.Code), sanitizeVoiceText(ev.Error.Type))
+				logWarnf("realtime api error: code=%q type=%q", sanitizeVoiceText(ev.Error.Code), sanitizeVoiceText(ev.Error.Type))
 				if ev.Error.Code == "invalid_api_key" {
 					return nil, errRealtimeNotConfigured
 				}
@@ -409,7 +412,7 @@ func (v *realtimeVoice) Synthesize(ctx context.Context, text string) ([]byte, er
 			return encodePCMWAV(reply, bridgeRate), nil
 		case "error":
 			if ev.Error != nil {
-				log.Printf("realtime tts error: code=%q type=%q", sanitizeVoiceText(ev.Error.Code), sanitizeVoiceText(ev.Error.Type))
+				logWarnf("realtime tts error: code=%q type=%q", sanitizeVoiceText(ev.Error.Code), sanitizeVoiceText(ev.Error.Type))
 				if ev.Error.Code == "invalid_api_key" {
 					return nil, errRealtimeNotConfigured
 				}

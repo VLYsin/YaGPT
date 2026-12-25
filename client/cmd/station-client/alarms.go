@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
-	"log"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -279,7 +278,7 @@ func scheduleAlarms(parent context.Context, cache alarmCache, interval time.Dura
 		}
 		if dirty {
 			if e := io.save(cache); e != nil {
-				log.Print("alarm cache was not saved during shutdown")
+				logWarnf("alarm cache was not saved during shutdown")
 			}
 		}
 	}()
@@ -536,7 +535,7 @@ func serve(ctx context.Context, c *client, args []string) error {
 			if e := runJobs(jobsCtx, c); e == nil || jobsCtx.Err() != nil {
 				return
 			}
-			log.Print("device job runner unavailable; retrying safely")
+			logWarnf("device job runner unavailable; retrying safely")
 			t := time.NewTimer(backoff)
 			select {
 			case <-jobsCtx.Done():
@@ -574,9 +573,9 @@ func serve(ctx context.Context, c *client, args []string) error {
 		lightingPoll.heartbeat(profileCtx, c, time.Now(), ok, *standaloneLighting, h.Timezone)
 		if ok != connected || !initialized {
 			if ok {
-				log.Print("station connected")
+				logInfof("station connected")
 			} else {
-				log.Print("station offline; retrying")
+				logWarnf("station offline; retrying")
 			}
 			initialized = true
 			connected = ok

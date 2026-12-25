@@ -34,8 +34,8 @@
  function button(text,fn){const b=node("button",text,"quiet");b.type="button";b.onclick=()=>run(b,fn);return b}
  function link(text,url){const a=node("a",text,"button quiet");const u=new URL(url);if(u.protocol!=="https:"||!["music.youtube.com","www.youtube.com","youtube.com","open.spotify.com","soundcloud.com","www.soundcloud.com","m.soundcloud.com"].includes(u.hostname)||u.username||u.password||u.port)throw Error("Ссылка не ведёт на разрешённый музыкальный сервис.");a.href=u.href;a.target="_blank";a.rel="noopener noreferrer";return a}
  function record(name,note,actions=[]){const row=node("div",null,"record"),left=node("div");left.append(node("b",name),node("small",note));row.append(left);if(actions.length){const right=node("div",null,"tools");right.append(...actions);row.append(right)}return row}
- const pageGroups={overview:["overview"],device:["device","lighting"],voice:["voice","chat","providers"],integrations:["home","music","weather","components"],planner:["organizer","alarms"]};
-const pageTitles={overview:"Обзор",device:"Станция",lighting:"Подсветка",voice:"Голос",chat:"Чат",providers:"Провайдеры",home:"Умный дом",music:"Музыка и Spotify",weather:"Погода и место",components:"Компоненты",organizer:"Органайзер",alarms:"Будильники и таймеры"};
+ const pageGroups={overview:["overview","logging"],device:["device","lighting"],voice:["voice","chat","providers"],integrations:["home","music","weather","components"],planner:["organizer","alarms"]};
+const pageTitles={overview:"Обзор",logging:"Логирование",device:"Станция",lighting:"Подсветка",voice:"Голос",chat:"Чат",providers:"Провайдеры",home:"Умный дом",music:"Музыка и Spotify",weather:"Погода и место",components:"Компоненты",organizer:"Органайзер",alarms:"Будильники и таймеры"};
 const pageGroup=id=>Object.keys(pageGroups).find(g=>pageGroups[g].includes(id))||"overview";
 function renderPage(){const selected=location.hash.slice(1),id=sections.includes(selected)?selected:"overview";currentPage=id;const group=pageGroup(id);sections.forEach(k=>$(k).hidden=k!==id);document.querySelectorAll("aside nav a").forEach(a=>{if(a.dataset.group===group)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current")});const sub=$("subnav"),ps=pageGroups[group]||[];if(ps.length>1){sub.hidden=false;sub.replaceChildren(...ps.map(p=>{const a=node("a",pageTitles[p]||p);a.href="#"+p;if(p===id)a.setAttribute("aria-current","page");return a}))}else{sub.hidden=true;sub.replaceChildren()}notify("");document.title=$("main").querySelector("#"+id+" h1").textContent+" • YaGPT Core"}
  window.addEventListener("hashchange",renderPage);renderPage();
@@ -67,7 +67,7 @@ function renderPage(){const selected=location.hash.slice(1),id=sections.includes
   if(provider!=="mock"&&provider!==deviceSettings.provider&&!confirm("Передавать следующие голосовые запросы станции провайдеру "+provider+"?"))return;
   await api("/v1/device/settings",{method:"PUT",body:{provider,model,timezone,alarm_tone:$("dev-alarm-tone").value}});await readDevice();notify("Настройки станции сохранены.")});
  async function providers(){const p=await api("/v1/providers");const list=$("provider-list"),sel=$("chat-provider"),old=sel.value;list.replaceChildren();sel.replaceChildren();for(const v of p){const option=node("option",v.id);option.value=v.id;option.disabled=!v.available;sel.append(option);list.append(record(v.id,(v.available?"Доступен":"Не подключён")+" · "+(v.authorization||"Локальный")+" · Модели: "+(v.models||[]).join(", ")))}sel.value=[...sel.options].some(o=>o.value===old&&!o.disabled)?old:"mock"}
- async function openSession(){try{await status();await providers()}catch(e){token="";writeToken("");throw e}writeToken(token);$("auth-token").value="";$("login-screen").hidden=true;$("app").hidden=false;$("session").hidden=false;notify("Локальная сессия открыта.");openDevice();hydrateUtilityPage()}
+ async function openSession(){try{await status();await providers()}catch(e){token="";writeToken("");throw e}writeToken(token);$("auth-token").value="";$("login-screen").hidden=true;$("app").hidden=false;$("session").hidden=false;notify("Локальная сессия открыта.");openDevice();hydrateUtilityPage();loadLogging()}
  submit("auth-form",async()=>{token=$("auth-token").value.trim();await openSession()});
  $("logout").onclick=()=>{generation++;token="";writeToken("");for(const a of pending)a.abort();disableRing();if(audioURL)URL.revokeObjectURL(audioURL);location.reload()};
  click("refresh-status",status);click("refresh-providers",providers);
@@ -262,3 +262,7 @@ click("sendspin-psk-remove",async()=>{if(!confirm("Удалить PSK Sendspin?"
 
  if(token)(async()=>{try{await openSession()}catch(e){notify(msg(e),true)}})();
 })();
+
+async function loadLogging(){try{const d=await api("/v1/logging");if($("log-level")&&d.level)$("log-level").value=d.level;if($("logging-status"))$("logging-status").textContent="Текущий уровень: "+d.level}catch(e){}}
+submit("logging-form",async()=>{const d=await api("/v1/logging",{method:"PUT",body:{level:$("log-level").value}});if($("logging-status"))$("logging-status").textContent="Сохранено: "+d.level;notify("Уровень логирования: "+d.level)});
+window.addEventListener("hashchange",()=>{if(location.hash==="#logging")loadLogging()});

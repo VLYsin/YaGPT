@@ -87,6 +87,7 @@ func (d *deviceGateway) turn(s *core, h http.Handler, c deviceConfig, w http.Res
 			if ctx.Err() != nil {
 				outcome = eventResult(ctx, ctx.Err())
 			}
+			logInfof("turn: device=%s engine=%q outcome=%s provider=%s ms=%d", c.ID, q.Get("engine"), outcome, eventProvider, time.Since(start).Milliseconds())
 			s.events.record("turn", outcome, time.Since(start), c.ID, eventProvider, "")
 		}()
 		d.turnCount.Add(1)

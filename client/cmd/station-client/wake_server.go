@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"log"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -72,18 +71,18 @@ func wakeFollowSpeechOK(ctx context.Context, c *client, wav []byte) bool {
 	}
 	n := wakeLetters(text)
 	if len([]rune(n)) < 2 {
-		log.Printf("wake follow-up ignored: empty transcript")
+		logDebugf("wake follow-up ignored: empty transcript")
 		return false
 	}
 	for _, bad := range []string{"субтитр", "корректор", "редактор", "телефонныйзвонок", "аплодисмент"} {
 		if strings.Contains(n, bad) {
-			log.Printf("wake follow-up ignored: %q", text)
+			logDebugf("wake follow-up ignored: %q", text)
 			return false
 		}
 	}
 	switch n {
 	case "музыка", "музыкамузыка", "спокойнаямузыка", "музыкамузыкамузыка":
-		log.Printf("wake follow-up ignored: %q", text)
+		logDebugf("wake follow-up ignored: %q", text)
 		return false
 	}
 	return true
@@ -314,7 +313,7 @@ func captureWorker(parent context.Context, c *client, startEngine string) (strin
 				if convSpeech >= 12 {
 					stopListen()
 					wav := wavFromPCM16k(conv)
-					log.Printf("wake conversation question: kind=%s ms=%d", convKind, len(conv)*1000/16000)
+					logInfof("wake conversation question: kind=%s ms=%d", convKind, len(conv)*1000/16000)
 					if !wakeFollowSpeechOK(ctx, c, wav) {
 						conv = nil
 						convSpeech, convSilence = 0, 0
@@ -363,7 +362,7 @@ func captureWorker(parent context.Context, c *client, startEngine string) (strin
 				if fuSpeech >= 12 {
 					stopListen()
 					wav := wavFromPCM16k(fu)
-					log.Printf("wake question: kind=%s ms=%d", followupKind, len(fu)*1000/16000)
+					logInfof("wake question: kind=%s ms=%d", followupKind, len(fu)*1000/16000)
 					if !wakeFollowSpeechOK(ctx, c, wav) {
 						fu = nil
 						fuSpeech, fuSilence = 0, 0
@@ -427,22 +426,22 @@ func captureWorker(parent context.Context, c *client, startEngine string) (strin
 		text, kind, e := c.wakeCheck(cctx, wav)
 		ccancel()
 		if e != nil {
-			log.Printf("wake asr failed: %v", e)
+			logWarnf("wake asr failed: %v", e)
 			continue
 		}
 		if kind == "" {
 			if text != "" {
-				log.Printf("wake asr ignored: %q", text)
+				logDebugf("wake asr ignored: %q", text)
 			}
 			continue
 		}
-		log.Printf("wake asr text=%q kind=%s ms=%d", text, kind, ms)
+		logInfof("wake asr text=%q kind=%s ms=%d", text, kind, ms)
 		if kind != "stop" && kind != "snooze" && kind != "resume" {
 			stopListen()
 			listenPhase = startWakePhase(ctx, "LISTENING")
 		}
 		if kind == "stop" || kind == "snooze" || kind == "resume" {
-			log.Printf("wake command: %s", kind)
+			logInfof("wake command: %s", kind)
 			if alarmActive(c.cfg.StateDir) {
 				_ = atomicWrite(filepath.Join(c.cfg.StateDir, "alarm-command"), []byte(kind+"\n"))
 			}
@@ -451,7 +450,7 @@ func captureWorker(parent context.Context, c *client, startEngine string) (strin
 		// A longer utterance, or one where Vosk heard extra speech after the name,
 		// already contains the question.
 		if ms >= 2200 || (ms >= 1600 && wakeHasExtraSpeech(text)) {
-			log.Printf("wake direct question: kind=%s ms=%d", kind, ms)
+			logInfof("wake direct question: kind=%s ms=%d", kind, ms)
 			stopListen()
 			if !wakeTurn(ctx, c, wav, kind) {
 				return "", nil

@@ -50,6 +50,7 @@ func (d *deviceGateway) turnStream(s *core, h http.Handler, c deviceConfig, w ht
 		}
 		defer func() {
 			d.turnLastMS.Store(uint64(time.Since(start).Milliseconds()))
+			logInfof("turn-stream: device=%s engine=%q outcome=%s provider=%s ms=%d", c.ID, engine, outcome, provider, time.Since(start).Milliseconds())
 			s.events.record("turn", outcome, time.Since(start), c.ID, provider, "")
 		}()
 		if ctx.Err() != nil {

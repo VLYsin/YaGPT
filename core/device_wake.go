@@ -132,6 +132,7 @@ func wakeKindForText(text string) string {
 // wakeCheck relays one short VAD-trimmed utterance from the station to the
 // local Vosk keyword recognizer. Audio stays on the home server.
 func (d *deviceGateway) wakeCheck(w http.ResponseWriter, r *http.Request) {
+	start := time.Now()
 	audio, e := readSized(r.Body, r.ContentLength, 400<<10)
 	if e != nil || validWav(audio, true) != nil {
 		fail(w, 400, "invalid_audio", "Expected mono PCM16 16 kHz WAV")
@@ -147,11 +148,13 @@ func (d *deviceGateway) wakeCheck(w http.ResponseWriter, r *http.Request) {
 	req.Header.Set("Content-Type", "audio/wav")
 	resp, e := http.DefaultClient.Do(req)
 	if e != nil {
+		logWarnf("wake-check: wake asr unreachable: %s", sanitizeVoiceText(e.Error()))
 		fail(w, 503, "wake_asr_unavailable", "Wake recognizer unavailable")
 		return
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
+		logWarnf("wake-check: wake asr status=%d", resp.StatusCode)
 		fail(w, 502, "wake_asr_failed", "Wake recognizer failed")
 		return
 	}
@@ -179,6 +182,11 @@ func (d *deviceGateway) wakeCheck(w http.ResponseWriter, r *http.Request) {
 		case "gemini", "gpt", "stop", "snooze", "resume":
 			kind = strings.TrimSpace(out.Kind)
 		}
+	}
+	if kind != "" {
+		logInfof("wake-check: kind=%s ms=%d text=%q", kind, time.Since(start).Milliseconds(), sanitizeVoiceText(text))
+	} else {
+		logDebugf("wake-check: no match text_len=%d ms=%d", len(text), time.Since(start).Milliseconds())
 	}
 	respond(w, 200, map[string]any{"text": text, "kind": kind})
 }

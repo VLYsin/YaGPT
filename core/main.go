@@ -307,6 +307,7 @@ func (s *core) handler() http.Handler {
 	s.registerMusic(mux)
 	s.registerSoundCloud(mux)
 	s.registerYouTube(mux)
+	s.registerLogging(mux)
 	s.registerSpotify(mux)
 	s.registerRealtimeVoice(mux)
 	registerGeminiVoice(s, mux)
@@ -381,7 +382,7 @@ func run() error {
 		return e
 	}
 	voice := newVoiceEngine()
-	log.Printf("voice mode: %s", voiceModeName(voice))
+	logInfof("voice mode: %s", voiceModeName(voice))
 	s := &core{persona: newPersonaStore(filepath.Join(dataDir, "persona.json")), calendar: &calendarStore{path: filepath.Join(dataDir, "calendar.json")}, providerSettingsPath: filepath.Join(dataDir, "providers.json"), noteStore: newNoteStore(filepath.Join(dataDir, "notes.json")), reminders: newReminderStore(filepath.Join(dataDir, "reminders.json")), jobQueue: newDeviceJobQueue(filepath.Join(dataDir, "device-jobs.json")), providers: providers, token: token, busy: make(chan struct{}, 1), alarms: alarms, assets: assetsDir(), voice: voice, limiter: newAuthLimiter(20, time.Minute), chat: actualChat}
 	s.device, e = loadDevice(filepath.Join(dataDir, "device.json"), s)
 	if e != nil {
@@ -426,7 +427,7 @@ func run() error {
 			_ = srv.Close()
 		}
 	}()
-	log.Printf("YaGPT Core %s listening", version)
+	logInfof("YaGPT Core %s listening (log level %s)", version, logLevelName(logLevel(currentLogLevel.Load())))
 	e = srv.ListenAndServe()
 	if errors.Is(e, http.ErrServerClosed) {
 		<-shutdownDone
@@ -435,6 +436,7 @@ func run() error {
 	return e
 }
 func main() {
+	initLogLevel()
 	var e error
 	if len(os.Args) > 1 {
 		switch os.Args[1] {

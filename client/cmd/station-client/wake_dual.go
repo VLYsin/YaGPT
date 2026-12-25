@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -121,7 +120,7 @@ func runWakeWorker(parent context.Context, c *client) error {
 			if wb, e := os.ReadFile(wakePath); e == nil {
 				v := strings.TrimSpace(string(wb))
 				if v == "stop" || v == "snooze" || v == "resume" {
-					log.Printf("wake command: %s", v)
+					logInfof("wake command: %s", v)
 					_ = os.Remove(wakePath)
 					if alarmActive(c.cfg.StateDir) {
 						_ = atomicWrite(filepath.Join(c.cfg.StateDir, "alarm-command"), []byte(v+"\n"))
@@ -152,7 +151,7 @@ func runWakeWorker(parent context.Context, c *client) error {
 				_ = os.Remove(reqPath)
 				continue
 			}
-			log.Printf("wake detected: kind=%s bytes=%d", kind, len(wav))
+			logInfof("wake detected: kind=%s bytes=%d", kind, len(wav))
 			_ = os.WriteFile(filepath.Join(dir, "busy"), []byte("1"), 0600)
 			_ = os.Remove(reqPath)
 			wakeTurn(ctx, c, wav, kind)
@@ -178,6 +177,7 @@ func wakeTurn(ctx context.Context, c *client, wav []byte, kind string) bool {
 	var reply []byte
 	var lastErr error
 	for i := 0; i < attempts && ctx.Err() == nil; i++ {
+		logDebugf("wake turn request: kind=%s bytes=%d attempt=%d", kind, len(wav), i+1)
 		tctx, cancel := context.WithTimeout(ctx, 25*time.Second)
 		think := startWakePhase(tctx, "THINKING")
 		reply, e = c.turnEngine(tctx, wav, false, kind)
@@ -194,33 +194,28 @@ func wakeTurn(ctx context.Context, c *client, wav []byte, kind string) bool {
 		clear(reply)
 		reply = nil
 		if i+1 < attempts {
-			log.Printf("wake turn retry: kind=%s err=%v", kind, lastErr)
+			logWarnf("wake turn retry: kind=%s err=%v", kind, lastErr)
 			time.Sleep(800 * time.Millisecond)
 		}
 	}
 	if lastErr != nil || !validWAV(reply, false) {
-		log.Printf("wake turn failed: kind=%s err=%v", kind, lastErr)
+		logWarnf("wake turn failed: kind=%s err=%v", kind, lastErr)
 		return false
 	}
 	if micEnabled() && audioIdle() {
 		speechVol := categoryVolume(c.cfg.StateDir, "speech")
-		gain := speechVol
-		if gain > 0 && gain < 100 {
-			// Perceptual curve: 50% means about -12 dB, not -6 dB.
-			gain = gain * gain / 100
-		}
 		pctx, pcancel := context.WithTimeout(ctx, 30*time.Second)
 		defer pcancel()
 		speak := startWakePhase(pctx, "SPEAKING")
-		pe := playAtVolume(pctx, reply, gain)
+		pe := playAtVolume(pctx, reply, speechVol)
 		speak.stop()
 		if pe != nil {
-			log.Printf("wake reply play failed: kind=%s speech=%d gain=%d err=%v", kind, speechVol, gain, pe)
+			logWarnf("wake reply play failed: kind=%s speech=%d err=%v", kind, speechVol, pe)
 		} else {
-			log.Printf("wake reply played: kind=%s bytes=%d speech=%d gain=%d", kind, len(reply), speechVol, gain)
+			logInfof("wake reply played: kind=%s bytes=%d speech=%d", kind, len(reply), speechVol)
 		}
 	} else {
-		log.Printf("wake reply skipped: kind=%s mic=%v idle=%v", kind, micEnabled(), audioIdle())
+		logInfof("wake reply skipped: kind=%s mic=%v idle=%v", kind, micEnabled(), audioIdle())
 	}
 	clear(reply)
 	return true

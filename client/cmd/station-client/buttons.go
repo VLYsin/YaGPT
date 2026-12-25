@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/binary"
 	"io"
-	"log"
 	"os"
 	"sync"
 	"time"
@@ -24,12 +23,12 @@ func adjustMasterVolume(ctx context.Context, op string) {
 	actx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	if _, e := executeLocalAction(actx, alsaHardware{}, deviceAction{Type: "device", Operation: op}); e != nil {
-		log.Printf("volume button failed: %s err=%v", op, e)
+		logWarnf("volume button failed: %s err=%v", op, e)
 		return
 	}
 	if v, e := (alsaHardware{}).volume(actx); e == nil {
 		showDisplayVolume(v)
-		log.Printf("volume button: %s -> %d", op, v)
+		logInfof("volume button: %s -> %d", op, v)
 	}
 }
 
@@ -68,7 +67,7 @@ func buttonLoop(parent context.Context, c *client) {
 			case keyVolumeUp:
 				go adjustMasterVolume(parent, "volume_up")
 			case keyVoiceTouch:
-				log.Printf("mic touch key: muted=%v", !micEnabled())
+				logInfof("mic touch key: muted=%v", !micEnabled())
 			}
 		}
 		close(done)

@@ -41,6 +41,7 @@ type config struct {
 	Certificate string `json:"certificate"`
 	StateDir    string `json:"state_dir"`
 	AlarmTone   string `json:"alarm_tone,omitempty"`
+	LogLevel    string `json:"log_level,omitempty"`
 }
 type client struct {
 	jobsReady atomic.Bool
@@ -94,6 +95,12 @@ func loadConfig(path string) (config, error) {
 	if _, e = hex.DecodeString(c.Token); e != nil {
 		return c, errors.New("invalid device credential")
 	}
+	if c.LogLevel != "" {
+		if _, ok := parseLogLevel(c.LogLevel); !ok {
+			return c, errors.New("invalid log_level")
+		}
+	}
+	initLogLevelFromConfig(c.LogLevel)
 	return c, nil
 }
 func newClient(c config) (*client, error) {

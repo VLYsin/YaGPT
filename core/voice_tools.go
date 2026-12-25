@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"math"
 	"net/http"
 	"os"
@@ -759,7 +758,7 @@ func (s *core) voiceTool(ctx context.Context, h http.Handler, name string, args 
 		} else if w0 := voiceArgString(args, "when"); w0 != "" {
 			whenArg = w0
 		}
-		log.Printf("weather tool: %s when=%q", name, whenArg)
+		logDebugf("weather tool: %s when=%q", name, whenArg)
 		var w weatherResult
 		code := turnLocal(ctx, s, h, "GET", "/v1/weather", nil, &w)
 		switch code {
@@ -952,11 +951,11 @@ func (s *core) exchangeVoiceEngine(ctx context.Context, wav []byte, h http.Handl
 	tool := func(tc context.Context, name string, args map[string]any) (map[string]any, error) {
 		res, err := s.voiceTool(tc, h, name, args)
 		if err != nil {
-			log.Printf("voice tool %s: error", name)
+			logWarnf("voice tool %s: error", name)
 		} else if ok, _ := res["ok"].(bool); ok {
-			log.Printf("voice tool %s: ok", name)
+			logInfof("voice tool %s: ok", name)
 		} else {
-			log.Printf("voice tool %s: failed", name)
+			logInfof("voice tool %s: failed", name)
 		}
 		return res, err
 	}

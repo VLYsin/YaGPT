@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -255,6 +254,7 @@ func (g *geminiVoice) Exchange(ctx context.Context, wav []byte) ([]byte, error) 
 }
 
 func (g *geminiVoice) ExchangeWithTools(ctx context.Context, wav []byte, tool voiceToolFunc) ([]byte, error) {
+	start := time.Now()
 	if validWav(wav, true) != nil {
 		return nil, errWav
 	}
@@ -278,8 +278,10 @@ func (g *geminiVoice) ExchangeWithTools(ctx context.Context, wav []byte, tool vo
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
+		logWarnf("gemini: dial failed: %s", sanitizeVoiceText(e.Error()))
 		return nil, errors.New("gemini websocket dial failed")
 	}
+	logDebugf("gemini: ws connected model=%s voice=%s", g.model, g.voice)
 	defer conn.CloseNow()
 	conn.SetReadLimit(32 << 20)
 
@@ -294,8 +296,10 @@ func (g *geminiVoice) ExchangeWithTools(ctx context.Context, wav []byte, tool vo
 		return nil, errors.New("gemini setup failed")
 	}
 	if e = g.waitSetup(ctx, conn); e != nil {
+		logWarnf("gemini: setup failed: %v", e)
 		return nil, e
 	}
+	logDebugf("gemini: setup complete model=%s", g.model)
 	const chunk = 32000
 	for off := 0; off < len(pcm); off += chunk {
 		end := off + chunk
@@ -329,6 +333,7 @@ func (g *geminiVoice) ExchangeWithTools(ctx context.Context, wav []byte, tool vo
 	for {
 		typ, msg, e := conn.Read(readCtx)
 		if e != nil {
+			logWarnf("gemini: exchange ended after %d ms: %s", time.Since(start).Milliseconds(), sanitizeVoiceText(e.Error()))
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
@@ -359,7 +364,7 @@ func (g *geminiVoice) ExchangeWithTools(ctx context.Context, wav []byte, tool vo
 			continue
 		}
 		if ev.Error != nil {
-			log.Printf("gemini live error: code=%d status=%q", ev.Error.Code, sanitizeVoiceText(ev.Error.Status))
+			logWarnf("gemini live error: code=%d status=%q", ev.Error.Code, sanitizeVoiceText(ev.Error.Status))
 			if ev.Error.Code == 401 || ev.Error.Code == 403 || strings.Contains(strings.ToLower(ev.Error.Message), "api key") {
 				return nil, errGeminiNotConfigured
 			}
@@ -422,8 +427,10 @@ func (g *geminiVoice) ExchangeWithTools(ctx context.Context, wav []byte, tool vo
 					if afterTool {
 						continue
 					}
+					logWarnf("gemini: turn complete without audio")
 					return nil, errRealtimeNoAudio
 				}
+				logInfof("gemini: reply ok bytes=%d ms=%d", len(out), time.Since(start).Milliseconds())
 				reply := resamplePCM16(out, 24000, bridgeRate)
 				return encodePCMWAV(reply, bridgeRate), nil
 			}
@@ -456,7 +463,7 @@ func (g *geminiVoice) waitSetup(ctx context.Context, conn *websocket.Conn) error
 			continue
 		}
 		if ev.Error != nil {
-			log.Printf("gemini setup error: code=%d status=%q", ev.Error.Code, sanitizeVoiceText(ev.Error.Status))
+			logWarnf("gemini setup error: code=%d status=%q", ev.Error.Code, sanitizeVoiceText(ev.Error.Status))
 			if ev.Error.Code == 401 || ev.Error.Code == 403 {
 				return errGeminiNotConfigured
 			}
@@ -660,7 +667,7 @@ func (g *geminiVoice) Synthesize(ctx context.Context, text string) ([]byte, erro
 			continue
 		}
 		if ev.Error != nil {
-			log.Printf("gemini tts error: code=%d status=%q", ev.Error.Code, sanitizeVoiceText(ev.Error.Status))
+			logWarnf("gemini tts error: code=%d status=%q", ev.Error.Code, sanitizeVoiceText(ev.Error.Status))
 			if ev.Error.Code == 401 || ev.Error.Code == 403 || strings.Contains(strings.ToLower(ev.Error.Message), "api key") {
 				return nil, errGeminiNotConfigured
 			}

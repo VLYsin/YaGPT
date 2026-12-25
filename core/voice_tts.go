@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -53,6 +54,7 @@ func (s *core) ttsHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.work(w, r, func(ctx context.Context) {
+		start := time.Now()
 		wav, e := syn.Synthesize(ctx, text)
 		if e != nil {
 			if errors.Is(e, errTTSInvalid) {
@@ -67,6 +69,7 @@ func (s *core) ttsHandler(w http.ResponseWriter, r *http.Request) {
 				fail(w, 408, "tts_cancelled", "Synthesis cancelled")
 				return
 			}
+			logWarnf("tts: synthesis failed: %v", e)
 			fail(w, 502, "tts_failed", "Speech synthesis failed")
 			return
 		}
@@ -74,6 +77,7 @@ func (s *core) ttsHandler(w http.ResponseWriter, r *http.Request) {
 			fail(w, 502, "tts_failed", "Invalid synthesized audio")
 			return
 		}
+		logInfof("tts: ok bytes=%d ms=%d", len(wav), time.Since(start).Milliseconds())
 		w.Header().Set("Content-Type", "audio/wav")
 		w.Header().Set("Cache-Control", "no-store")
 		_, _ = w.Write(wav)
@@ -118,6 +122,7 @@ func (s *core) announceHandler(w http.ResponseWriter, r *http.Request) {
 			fail(w, 503, "station_unavailable", "Station did not accept the announcement")
 			return
 		}
+		logInfof("announce: queued text_len=%d volume=%v", len([]rune(text)), in.Volume)
 		respond(w, 200, map[string]any{"ok": true, "status": "queued", "tts": s.ttsReady()})
 	})
 }
