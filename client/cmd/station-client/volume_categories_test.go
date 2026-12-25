@@ -88,3 +88,11 @@ func TestGstMusicPipelineForAAC(t *testing.T) {
 		t.Fatalf("AAC full-volume pipeline: %s", full)
 	}
 }
+
+func TestSpeechGainPercent(t *testing.T) {
+	for _, tc := range []struct{ in, want int }{{0, 0}, {1, 0}, {30, 9}, {50, 25}, {70, 49}, {100, 100}, {120, 100}, {-5, 0}} {
+		if got := speechGainPercent(tc.in); got != tc.want {
+			t.Fatalf("speechGainPercent(%d)=%d want %d", tc.in, got, tc.want)
+		}
+	}
+}

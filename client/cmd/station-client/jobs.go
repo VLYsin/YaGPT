@@ -194,7 +194,7 @@ func (r *jobRunner) perform(ctx context.Context, j stationJob) (string, error) {
 		if !audioIdle() {
 			return "", errPlayerBusy
 		}
-		if e = playAtVolume(ctx, wave, categoryVolume(r.c.cfg.StateDir, "speech")); e != nil {
+		if e = playSpeechAtVolume(ctx, wave, categoryVolume(r.c.cfg.StateDir, "speech")); e != nil {
 			return "", e
 		}
 		return "Фраза произнесена.", nil

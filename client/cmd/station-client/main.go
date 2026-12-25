@@ -565,7 +565,7 @@ func runTalk(parent context.Context, c *client, args []string) (result error) {
 	}
 	if *doPlay {
 		i.set(ctx, "SPEAKING")
-		if e = playAtVolume(ctx, audio, categoryVolume(c.cfg.StateDir, "speech")); e != nil {
+		if e = playSpeechAtVolume(ctx, audio, categoryVolume(c.cfg.StateDir, "speech")); e != nil {
 			return e
 		}
 	}

@@ -207,6 +207,23 @@ func playAtVolume(ctx context.Context, b []byte, percent int) error {
 	return play(ctx, scaleWAVPCM(b, percent))
 }
 
+// speechGainPercent maps a user-facing speech volume to a linear PCM gain.
+// Human loudness is roughly logarithmic, so 30% -> 9% amplitude (-21 dB),
+// 50% -> 25% (-12 dB), 100% -> 100%. Alarm/timer tones keep linear scaling.
+func speechGainPercent(percent int) int {
+	if percent <= 0 {
+		return 0
+	}
+	if percent >= 100 {
+		return 100
+	}
+	return percent * percent / 100
+}
+
+func playSpeechAtVolume(ctx context.Context, b []byte, percent int) error {
+	return playAtVolume(ctx, b, speechGainPercent(percent))
+}
+
 func gstMusicPipelineFor(mimeType string, percent int) string {
 	mpeg := []string{"fdsrc", "fd=0", "!", "mpegaudioparse", "!", "mpg123audiodec", "!", "audioconvert", "!", "audioresample"}
 	if mimeType == "audio/mp4" {

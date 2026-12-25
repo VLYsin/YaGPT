@@ -206,7 +206,7 @@ func wakeTurn(ctx context.Context, c *client, wav []byte, kind string) bool {
 		pctx, pcancel := context.WithTimeout(ctx, 30*time.Second)
 		defer pcancel()
 		speak := startWakePhase(pctx, "SPEAKING")
-		pe := playAtVolume(pctx, reply, speechVol)
+		pe := playSpeechAtVolume(pctx, reply, speechVol)
 		speak.stop()
 		if pe != nil {
 			logWarnf("wake reply play failed: kind=%s speech=%d err=%v", kind, speechVol, pe)
