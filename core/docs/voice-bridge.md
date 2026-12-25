@@ -53,7 +53,7 @@ curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:18780/v1/voice/bridge
 
 Ответ содержит `enabled`, `ready`, имена sink-ов, `local_speech: false`, а для браузерного режима — `browser_profile`, `browser_running`, `browser_capture`, `browser_error`. В Web UI раздел «Голос» показывает состояние моста и позволяет отправить WAV на проверку.
 
-Диагностика маршрута микрофона без браузера и ChatGPT (короткий тон 440 Гц подаётся в `yagpt_voice_input` и снимается с `yagpt_voice_input_mic`; глобальные устройства не меняются):
+Диагностика маршрута микрофона (короткий тон 440 Гц подаётся в `yagpt_voice_input` и снимается с `yagpt_voice_input_mic`; глобальные устройства не меняются, а потоки захвата выделенного браузера на время проверки приглушаются и затем восстанавливаются, чтобы тон не ушёл в активный звонок ChatGPT):
 
 ```sh
 curl -s -X POST -H "Authorization: Bearer $TOKEN" http://127.0.0.1:18780/v1/voice/bridge/probe

@@ -235,6 +235,44 @@ func waitForBrowserAudioWith(ctx context.Context, timeout time.Duration, probe f
 	}
 }
 
+// muteBrowserStreams silences only the dedicated browser's capture streams for
+// the duration of a synthetic route probe, so the tone is not sent to ChatGPT.
+// It returns the stream indexes it muted; they must be restored afterwards.
+func muteBrowserStreamsWith(run func(args ...string) ([]byte, error), pids map[int]bool) []int {
+	raw, err := run("-f", "json", "list", "source-outputs")
+	if err != nil {
+		return nil
+	}
+	var caps []pactlStream
+	if json.Unmarshal(raw, &caps) != nil {
+		return nil
+	}
+	var muted []int
+	for _, c := range filterBrowserStreams(caps, pids) {
+		if c.Mute {
+			continue
+		}
+		if _, err := run("set-source-output-mute", strconv.Itoa(c.Index), "1"); err == nil {
+			muted = append(muted, c.Index)
+		}
+	}
+	return muted
+}
+
+func unmuteBrowserStreamsWith(run func(args ...string) ([]byte, error), indexes []int) {
+	for _, idx := range indexes {
+		_, _ = run("set-source-output-mute", strconv.Itoa(idx), "0")
+	}
+}
+
+func (b *voiceBridge) muteBrowserStreams() []int {
+	return muteBrowserStreamsWith(runPactl, chromiumPIDsWithProfile(browserProfilePath()))
+}
+
+func unmuteBrowserStreams(indexes []int) {
+	unmuteBrowserStreamsWith(runPactl, indexes)
+}
+
 // browserStatus reports best-effort bridge diagnostics for /v1/voice/bridge/status.
 func (b *voiceBridge) browserStatus(ctx context.Context) map[string]any {
 	profile := browserProfilePath()

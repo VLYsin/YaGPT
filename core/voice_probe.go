@@ -102,6 +102,9 @@ func (b *voiceBridge) probeRoute(ctx context.Context) (routeProbe, error) {
 	if err = os.WriteFile(tone, wav, 0600); err != nil {
 		return routeProbe{}, err
 	}
+	// Keep the synthetic tone away from an active ChatGPT call; restore afterwards.
+	muted := b.muteBrowserStreams()
+	defer unmuteBrowserStreams(muted)
 	capCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	capture := func(c context.Context) ([]byte, error) {

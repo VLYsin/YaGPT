@@ -106,3 +106,28 @@ func TestWaitForBrowserAudio(t *testing.T) {
 		t.Fatalf("timeout: active=%v err=%v elapsed=%v", active, err, time.Since(start))
 	}
 }
+
+func TestProbeMutesDedicatedBrowserOnly(t *testing.T) {
+	var calls []string
+	run := func(args ...string) ([]byte, error) {
+		key := strings.Join(args, " ")
+		calls = append(calls, key)
+		switch key {
+		case "-f json list source-outputs":
+			return []byte(`[{"index":10,"source":5,"mute":false,"corked":false,"properties":{"application.name":"Chromium","application.process.id":"123"}},{"index":11,"source":5,"mute":true,"corked":false,"properties":{"application.name":"Chromium","application.process.id":"123"}},{"index":12,"source":5,"mute":false,"corked":false,"properties":{"application.name":"Chromium","application.process.id":"999"}}]`), nil
+		}
+		return nil, nil
+	}
+	muted := muteBrowserStreamsWith(run, map[int]bool{123: true})
+	if len(muted) != 1 || muted[0] != 10 {
+		t.Fatalf("muted=%v calls=%v", muted, calls)
+	}
+	unmuteBrowserStreamsWith(run, muted)
+	joined := strings.Join(calls, "\n")
+	if !strings.Contains(joined, "set-source-output-mute 10 1") || !strings.Contains(joined, "set-source-output-mute 10 0") {
+		t.Fatalf("missing mute/unmute calls:\n%s", joined)
+	}
+	if strings.Contains(joined, " 11 ") || strings.Contains(joined, " 12 ") {
+		t.Fatalf("already muted or foreign stream touched:\n%s", joined)
+	}
+}
