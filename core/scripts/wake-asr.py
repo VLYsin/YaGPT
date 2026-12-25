@@ -164,13 +164,13 @@ def classify(vtext: str, wav: bytes) -> str:
     if any(k in wn for k in ("джип", "джеп", "гпт", "gpt")):
         return "джи пи ти"
     vk_wake = _kind(vtext)
-    if vk_wake in ("gemini", "gpt"):
-        sraw = _whisper_text(wav, WHISPER_MODEL_SMALL)
-        sn = _norm(sraw)
-        if vk_wake == "gemini" and any(k in sn for k in ("жим", "жем", "джем", "джейм", "гем", "gemini")):
-            return "гемини"
-        if vk_wake == "gpt" and any(k in sn for k in ("джип", "джеп", "гпт", "gpt")):
-            return "джи пи ти"
+    if vk_wake == "gemini":
+        # The Vosk grammar already contains only wake/control words. Whisper can
+        # mishear a short name (observed: "миню"), so a grammar hit is accepted
+        # without an extra Whisper veto; the transcript stays in the log.
+        return "гемини"
+    if vk_wake == "gpt":
+        return "джи пи ти"
     vk = _cmd_kind(vtext)
     if vk == "stop" and any(k in wn for k in ("стоп", "топ", "отмен", "cancel", "stop")):
         return "стоп"
