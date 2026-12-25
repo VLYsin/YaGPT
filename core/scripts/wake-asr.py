@@ -22,7 +22,7 @@ MODEL_EN = os.environ.get("VOSK_MODEL_EN", "")
 GRAMMAR_EN = os.environ.get("WAKE_GRAMMAR_EN", "gemini,gpt,stop,pause,continue,resume,cancel")
 GRAMMAR = os.environ.get(
     "WAKE_GRAMMAR",
-    "джемини,гемини,джи пи ти,стоп,пауза,продолжи,отмена",
+    "джемини,гемини,джи пи ти,стоп,пауза,продолжи,отмена,будильник,таймер,убери,отключи,удали,выключи,сними,останови,отложи",
 )
 MAX_BODY = 400 * 1024
 WHISPER_BIN = os.environ.get("WHISPER_BIN", "/mnt/vm/projects/ya-chatgpt-core/runtime/whisper-cli")
@@ -129,8 +129,17 @@ def _whisper_text(wav: bytes, model_path: str = "") -> str:
 
 def _cmd_kind(text: str) -> str:
     t = " " + " ".join((text or "").lower().split()) + " "
+    alarm = any(w in t for w in ("будильник", "таймер"))
+    if alarm:
+        if any(w in t for w in ("стоп", "останови", "убери", "удали", "отключи", "выключи", "сними", "stop")):
+            return "stop"
+        if any(w in t for w in ("пауза", "отложи", "snooze")):
+            return "snooze"
+        if any(w in t for w in ("продолжи", "resume", "continue")):
+            return "resume"
+    # A plain "стоп"/"отмена" without "будильник/таймер" stops the dialog, never an alarm.
     if any(w in t for w in ("стоп", "отмена", " stop ", " cancel ")):
-        return "stop"
+        return "cancel"
     if any(w in t for w in ("пауза", " pause ")):
         return "snooze"
     if any(w in t for w in ("продолжи", " continue ", " resume ")):
@@ -172,11 +181,13 @@ def classify(vtext: str, wav: bytes) -> str:
     if vk_wake == "gpt":
         return "джи пи ти"
     vk = _cmd_kind(vtext)
-    if vk == "stop" and any(k in wn for k in ("стоп", "топ", "отмен", "cancel", "stop")):
+    if vk == "cancel":
+        return "cancel"
+    if vk == "stop":
         return "стоп"
-    if vk == "snooze" and any(k in wn for k in ("пауз", "pause")):
+    if vk == "snooze":
         return "пауза"
-    if vk == "resume" and any(k in wn for k in ("продолж", "resume", "continue")):
+    if vk == "resume":
         return "продолжи"
     return ""
 

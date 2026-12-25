@@ -123,9 +123,11 @@ func (c *client) runAlarm(ctx context.Context, a scheduledAlarm) error {
 	_, _ = controlOwnedPlayback(ctx, c.cfg.StateDir, "playback_stop")
 	unlock, e := audioLock(c.cfg.StateDir)
 	if e != nil {
+		logWarnf("alarm: audio lock failed: kind=%s id=%s err=%v", a.Kind, a.ID, e)
 		return e
 	}
 	defer unlock()
+	logInfof("alarm start: kind=%s id=%s due=%s", a.Kind, a.ID, a.DueAt)
 	cmdPath := filepath.Join(c.cfg.StateDir, "alarm-command")
 	_ = os.Remove(cmdPath)
 	defer os.Remove(cmdPath)
@@ -149,9 +151,11 @@ func (c *client) runAlarm(ctx context.Context, a scheduledAlarm) error {
 			_ = os.Remove(cmdPath)
 			switch cmd {
 			case "stop":
+				logInfof("alarm stop requested: kind=%s id=%s", a.Kind, a.ID)
 				_ = c.ackAlarm(context.Background(), a)
 				return nil
 			case "snooze":
+				logInfof("alarm snooze requested: kind=%s id=%s", a.Kind, a.ID)
 				if er := c.snoozeAlarm(context.Background(), a); er == nil {
 					return errAlarmSnoozed
 				}
@@ -173,9 +177,11 @@ func (c *client) runAlarm(ctx context.Context, a scheduledAlarm) error {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
+			logWarnf("alarm play failed: kind=%s id=%s err=%v", a.Kind, a.ID, e)
 			return e
 		}
 	}
+	logInfof("alarm finished: kind=%s id=%s", a.Kind, a.ID)
 	_ = c.ackAlarm(context.Background(), a)
 	return nil
 }
@@ -390,6 +396,9 @@ func scheduleAlarms(parent context.Context, cache alarmCache, interval time.Dura
 					}
 				}
 				if playing || now.Sub(due) > alarmGrace {
+					if !playing && !a.Played && !acked[k] && !ackRetry[k].After(now) {
+						logWarnf("alarm skipped (late): kind=%s id=%s due=%s", a.Kind, a.ID, a.DueAt)
+					}
 					continue
 				}
 				if t := playRetry[k]; t.After(due) {
@@ -399,6 +408,7 @@ func scheduleAlarms(parent context.Context, cache alarmCache, interval time.Dura
 					consider(due)
 					continue
 				}
+				logInfof("alarm due: kind=%s id=%s due=%s", a.Kind, a.ID, a.DueAt)
 				playing = true
 				activeOccurrence = k
 				stopActive = start("play", a, alarmMaxDuration+time.Minute, func(c context.Context) ([]scheduledAlarm, error) { return nil, io.play(c, a) })
@@ -458,10 +468,13 @@ func scheduleAlarms(parent context.Context, cache alarmCache, interval time.Dura
 			case "play":
 				playing = false
 				if errors.Is(r.err, errAlarmSnoozed) {
+					logInfof("alarm snoozed: id=%s", r.key.id)
 					nextFetch = now
 				} else if r.err != nil {
+					logWarnf("alarm play error: id=%s err=%v", r.key.id, r.err)
 					playRetry[r.key] = now.Add(io.retry)
 				} else {
+					logInfof("alarm played: id=%s due=%s", r.key.id, r.key.due)
 					recordPlayback(r.key)
 				}
 			case "warn":

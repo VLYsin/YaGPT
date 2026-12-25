@@ -200,7 +200,8 @@ func captureWorker(parent context.Context, c *client, startEngine string) (strin
 	var fu []int16
 	fuSpeech, fuSilence := 0, 0
 
-	convMode := startEngine == "gemini" || startEngine == "gpt"
+	// Only a wake word starts a new turn; after a reply the station must not keep listening.
+	convMode := false
 	convKind := startEngine
 	convDeadline := time.Now().Add(6 * time.Second)
 	var conv []int16
@@ -374,9 +375,6 @@ func captureWorker(parent context.Context, c *client, startEngine string) (strin
 					if !wakeTurn(ctx, c, wav, followupKind) {
 						return "", nil
 					}
-					if followupKind == "gemini" {
-						return "gemini", nil
-					}
 					return "", nil
 				}
 				followup = false
@@ -436,6 +434,17 @@ func captureWorker(parent context.Context, c *client, startEngine string) (strin
 			continue
 		}
 		logInfof("wake asr text=%q kind=%s ms=%d", text, kind, ms)
+		if kind == "cancel" {
+			// "стоп" without "будильник/таймер" stops the dialog/listening, never an alarm.
+			logInfof("wake command: cancel (dialog stopped)")
+			followup = false
+			fu = nil
+			fuSpeech, fuSilence = 0, 0
+			conv = nil
+			convSpeech, convSilence = 0, 0
+			stopListen()
+			continue
+		}
 		if kind != "stop" && kind != "snooze" && kind != "resume" {
 			stopListen()
 			listenPhase = startWakePhase(ctx, "LISTENING")
@@ -444,6 +453,8 @@ func captureWorker(parent context.Context, c *client, startEngine string) (strin
 			logInfof("wake command: %s", kind)
 			if alarmActive(c.cfg.StateDir) {
 				_ = atomicWrite(filepath.Join(c.cfg.StateDir, "alarm-command"), []byte(kind+"\n"))
+			} else {
+				logDebugf("wake command: %s ignored (no active alarm/timer)", kind)
 			}
 			continue
 		}
@@ -454,9 +465,6 @@ func captureWorker(parent context.Context, c *client, startEngine string) (strin
 			stopListen()
 			if !wakeTurn(ctx, c, wav, kind) {
 				return "", nil
-			}
-			if kind == "gemini" {
-				return "gemini", nil
 			}
 			return "", nil
 		}

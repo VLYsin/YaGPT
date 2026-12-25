@@ -179,7 +179,7 @@ func (d *deviceGateway) wakeCheck(w http.ResponseWriter, r *http.Request) {
 	kind := wakeKindForText(text)
 	if kind == "" {
 		switch strings.TrimSpace(out.Kind) {
-		case "gemini", "gpt", "stop", "snooze", "resume":
+		case "gemini", "gpt", "stop", "snooze", "resume", "cancel":
 			kind = strings.TrimSpace(out.Kind)
 		}
 	}
