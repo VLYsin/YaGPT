@@ -17,7 +17,7 @@ const (
 	wakeBlockIn   = 480 // 10 ms of 48 kHz PDM input
 	wakeBlockOut  = 160 // 10 ms of 16 kHz mono
 	wakePreRoll   = 30  // 300 ms before speech onset
-	wakeSilence   = 35  // 350 ms trailing silence ends an utterance
+	wakeSilence   = 30  // 300 ms trailing silence ends an utterance
 	wakeMaxUtt    = 48000
 	wakeMaxFu     = 16000 * 6
 	wakeFollowSec = 6 * time.Second
@@ -282,7 +282,7 @@ func captureWorker(parent context.Context, c *client, startEngine string) (strin
 				peak = a
 			}
 		}
-		speech := absSum/wakeBlockOut > 90 && peak > 300
+		speech := absSum/wakeBlockOut > 60 && peak > 200
 
 		if convMode {
 			if convSpeech == 0 {
@@ -445,6 +445,18 @@ func captureWorker(parent context.Context, c *client, startEngine string) (strin
 			stopListen()
 			continue
 		}
+		if kind == "stop" && !alarmActive(c.cfg.StateDir) {
+			// TFLite command spotter maps its stop class to "stop"; without a ringing
+			// alarm/timer it means stopping the dialog/listening, not an alarm.
+			logInfof("wake command: cancel (dialog stopped)")
+			followup = false
+			fu = nil
+			fuSpeech, fuSilence = 0, 0
+			conv = nil
+			convSpeech, convSilence = 0, 0
+			stopListen()
+			continue
+		}
 		if kind != "stop" && kind != "snooze" && kind != "resume" {
 			stopListen()
 			listenPhase = startWakePhase(ctx, "LISTENING")
@@ -460,7 +472,7 @@ func captureWorker(parent context.Context, c *client, startEngine string) (strin
 		}
 		// A longer utterance, or one where Vosk heard extra speech after the name,
 		// already contains the question.
-		if ms >= 2200 || (ms >= 1200 && wakeHasExtraSpeech(text)) {
+		if ms >= 2200 || (ms >= 1200 && wakeHasExtraSpeech(text)) || (text == "" && ms >= 1400) {
 			logInfof("wake direct question: kind=%s ms=%d", kind, ms)
 			stopListen()
 			if !wakeTurn(ctx, c, wav, kind) {

@@ -86,6 +86,9 @@ class Spotter:
             self.ins = self.sig.get_input_details()
             if "frames" in self.ins and any(k.startswith("state") for k in self.ins):
                 self.classes = [k for k in self.ins if not k.startswith("state")]
+                self.width = int(self.ins["frames"]["shape"][-1])
+                outs = self.sig.get_output_details()
+                self.num_classes = int(outs["logits"]["shape"][-1]) if "logits" in outs else 1
                 return
         self._init_micro(path)
 
@@ -128,16 +131,19 @@ class Spotter:
             e = np.exp(lg - lg.max(axis=1, keepdims=True))
             p = e / e.sum(axis=1, keepdims=True)
             probs.extend(p.tolist())
-        arr = np.array(probs, dtype=np.float32)
+        arr = np.array(probs, dtype=np.float32).reshape(-1, self.num_classes)
         if len(arr) >= SMOOTH:
-            arr = np.convolve(arr, np.ones(SMOOTH, dtype=np.float32) / SMOOTH, mode="same")
+            ker = np.ones(SMOOTH, dtype=np.float32) / SMOOTH
+            for c in range(arr.shape[1]):
+                arr[:, c] = np.convolve(arr[:, c], ker, mode="same")
         return arr
 
     def score(self, x16):
         f = fbank(x16)
         if len(f) < CHUNK:
             return np.zeros((0, 1), np.float32)
-        arr = self.run(np.concatenate([f, f], axis=1))
+        feats = f if getattr(self, "width", 80) == 40 else np.concatenate([f, f], axis=1)
+        arr = self.run(feats)
         return arr
 
     def micro_probs(self, pcm_bytes):
@@ -162,6 +168,10 @@ def main():
     ap.add_argument("--kind", default=os.environ.get("WAKE_TFLITE_KIND", ""),
                     help="kind for single-class microWakeWord models when map has no 0=... entry")
     ap.add_argument("--threshold", type=float, default=float(os.environ["WAKE_TFLITE_THRESHOLD"]) if os.environ.get("WAKE_TFLITE_THRESHOLD") else None)
+    ap.add_argument("--thresholds", default=os.environ.get("WAKE_TFLITE_THRESHOLDS", ""),
+                    help="Per-class thresholds as comma list, e.g. 0.5,0.6,0.4; class 0 is ignored for station models")
+    ap.add_argument("--include-filler", action="store_true", help="Do not skip class 0 (filler) for station models")
+    ap.add_argument("--smooth", type=int, default=int(os.environ.get("WAKE_TFLITE_SMOOTH", "11"))) 
     a = ap.parse_args()
     model_path = a.model or os.environ.get("WAKE_TFLITE_MODEL", "")
     if not model_path or not os.path.exists(model_path):
@@ -174,6 +184,19 @@ def main():
             k, v = kv.split("=", 1)
             if k.strip().isdigit(): mapping[int(k)] = v.strip()
     threshold = a.threshold if a.threshold is not None else (sp.cutoff if sp.mode == "micro" else 0.5)
+    class_thresholds = [threshold] * getattr(sp, "num_classes", 1)
+    if a.thresholds:
+        vals = [float(x) for x in a.thresholds.split(",") if x.strip()]
+        if len(vals) == 1:
+            class_thresholds = vals * len(class_thresholds)
+        elif len(vals) == len(class_thresholds):
+            class_thresholds = vals
+        elif len(vals) == len(class_thresholds) - 1:
+            class_thresholds = [threshold] + vals
+        else:
+            raise SystemExit("wake-tflite: --thresholds count does not match model classes")
+    global SMOOTH
+    SMOOTH = max(1, a.smooth)
 
     def classify(raw):
         if sp.mode == "micro":
@@ -190,14 +213,16 @@ def main():
         if len(scores) == 0:
             return {"kind": "", "score": 0.0, "class": -1}
         best_cls, best = -1, 0.0
-        for cls in range(scores.shape[1]):
+        ncls = scores.shape[1]
+        start_cls = 0 if (a.include_filler or ncls <= 1) else 1
+        for cls in range(start_cls, ncls):
             peak = float(scores[:, cls].max())
-            if peak > best:
+            if peak >= class_thresholds[cls] and peak > best:
                 best, best_cls = peak, cls
-        if best < threshold:
-            return {"kind": "", "score": best, "class": best_cls}
+        if best_cls < 0:
+            return {"kind": "", "score": 0.0, "class": best_cls}
         kind = mapping.get(best_cls, classes[best_cls] if best_cls < len(classes) else "")
-        return {"kind": kind, "score": best, "class": best_cls}
+        return {"kind": kind, "score": round(best, 4), "class": best_cls}
     if a.wav:
         for p in a.wav:
             print(p, json.dumps(classify(open(p, "rb").read()), ensure_ascii=False))
