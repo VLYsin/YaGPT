@@ -163,7 +163,7 @@ def _wake_alias_ok(n: str) -> bool:
 
 
 def _gpt_alias_ok(n: str) -> bool:
-    return any(k in n for k in ("джип", "джеп", "гпт", "gpt", "джипити"))
+    return any(k in n for k in ("джип", "джеп", "жип", "жеп", "гпт", "gpt", "джипити"))
 
 
 def _edit_distance(a: str, b: str, limit: int = 2) -> int:
