@@ -164,6 +164,36 @@ def _gpt_alias_ok(n: str) -> bool:
     return any(k in n for k in ("джип", "джеп", "гпт", "gpt", "джипити"))
 
 
+def _edit_distance(a: str, b: str, limit: int = 2) -> int:
+    if abs(len(a) - len(b)) > limit:
+        return limit + 1
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        for j, cb in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
+        prev = cur
+    return prev[-1]
+
+
+_WAKE_PREFIXES = ("джемини", "джимини", "гемини", "жемини")
+
+
+def _wake_prefix_ok(n: str) -> bool:
+    """Whisper may mishear the wake word at the start of a glued phrase.
+
+    Accept only if the opening 5-7 letters are within one edit of a known wake
+    word; unrelated long phrases are still rejected.
+    """
+    if len(n) < 5:
+        return False
+    for target in _WAKE_PREFIXES:
+        for size in range(5, min(len(n), len(target)) + 1):
+            if _edit_distance(n[:size], target[:size], 1) <= 1:
+                return True
+    return False
+
+
 def classify(vtext: str, wav: bytes) -> str:
     wraw = _whisper_text(wav)
     global _whisper_last
@@ -180,12 +210,16 @@ def classify(vtext: str, wav: bytes) -> str:
         return ("gemini " + extra) if extra else "гемини"
     if _gpt_alias_ok(wn):
         return "джи пи ти"
-    vk_wake = _kind(vtext)
-    if vk_wake == "gemini" and wn and len(wn) <= 8:
-        # The operator's voice is often transcribed by Whisper as a short word
-        # like "миню"/"инепри"; long unrelated Whisper phrases are rejected.
+    if _wake_prefix_ok(wn):
+        # Whisper hears the wake word at the start even if Vosk split it ("джи").
         return "гемини"
-    if vk_wake == "gpt" and wn and len(wn) <= 8:
+    vk_wake = _kind(vtext)
+    if vk_wake == "gemini" and wn and (len(wn) <= 8 or _wake_prefix_ok(wn)):
+        # The operator's voice is often transcribed by Whisper as a short word
+        # like "миню"/"инепри" or as a glued phrase "джаминичтоделаешь";
+        # long unrelated Whisper phrases are still rejected.
+        return "гемини"
+    if vk_wake == "gpt" and wn and (len(wn) <= 8 or _wake_prefix_ok(wn)):
         return "джи пи ти"
     vt = " " + " ".join((vtext or "").lower().split()) + " "
     alarm_whisper = any(k in wn for k in ("будильник", "будейник", "будиник", "будинн", "будильн", "таймер"))
