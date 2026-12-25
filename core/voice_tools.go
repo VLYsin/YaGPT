@@ -409,6 +409,26 @@ func stepMusic(ctx context.Context, s *core, h http.Handler, delta int) (kind, i
 	return "radio", r.ID, r.Label, nil
 }
 
+func musicTrackTitle(t queueTrack) string {
+	switch t.Kind {
+	case "media":
+		if items, e := listMediaItems(newMediaLibrary(filepath.Join(dataDir, "media"))); e == nil {
+			for _, it := range items {
+				if it.ID == t.ID {
+					return it.Title
+				}
+			}
+		}
+	case "radio":
+		for _, r := range readRadio(filepath.Join(dataDir, "radio.json")) {
+			if r.ID == t.ID {
+				return r.Label
+			}
+		}
+	}
+	return ""
+}
+
 func likeCurrent(s *core) (string, error) {
 	st := &queueStorage{path: filepath.Join(dataDir, "playlists.json")}
 	st.mu.Lock()
@@ -586,6 +606,57 @@ func (s *core) voiceTool(ctx context.Context, h http.Handler, name string, args 
 			"pause": "playback_pause", "resume": "playback_resume", "stop": "playback_stop", "status": "playback_status",
 		}
 		switch action {
+		case "now_playing":
+			cur, title := currentMusic()
+			if !cur.valid() {
+				st := &queueStorage{path: filepath.Join(dataDir, "playlists.json")}
+				st.mu.Lock()
+				f, e := st.load()
+				st.mu.Unlock()
+				if e == nil && f.Cursor.Playlist != "" {
+					if pl, ok := f.Lists[f.Cursor.Playlist]; ok && len(pl.Tracks) > 0 {
+						order := queueOrder(f)
+						if f.Cursor.Index >= 0 && f.Cursor.Index < len(order) {
+							cur = pl.Tracks[order[f.Cursor.Index]]
+						}
+					}
+				}
+			}
+			if !cur.valid() {
+				return map[string]any{"ok": false, "error": "nothing_playing"}, nil
+			}
+			if title == "" {
+				title = musicTrackTitle(cur)
+			}
+			return map[string]any{"ok": true, "action": action, "kind": cur.Kind, "id": cur.ID, "title": title}, nil
+		case "repeat", "shuffle":
+			mode := strings.ToLower(strings.TrimSpace(voiceArgString(args, "mode")))
+			if mode == "" {
+				mode = strings.ToLower(strings.TrimSpace(voiceArgString(args, "value")))
+			}
+			on := mode == "on" || mode == "all" || mode == "вкл" || mode == "включи"
+			off := mode == "off" || mode == "выкл" || mode == "выключи"
+			if !on && !off {
+				return map[string]any{"ok": false, "error": "invalid_mode"}, nil
+			}
+			payload := map[string]any{"operation": "mode", "execute": true}
+			if action == "repeat" {
+				if on {
+					payload["repeat"] = "all"
+				} else {
+					payload["repeat"] = "off"
+				}
+			} else {
+				payload["shuffle"] = on
+			}
+			b, _ := json.Marshal(payload)
+			var out struct {
+				Cursor queueCursor `json:"cursor"`
+			}
+			if turnLocal(ctx, s, h, "POST", "/v1/media/queue/action", b, &out) != 200 {
+				return map[string]any{"ok": false, "error": "queue_unavailable"}, nil
+			}
+			return map[string]any{"ok": true, "action": action, "shuffle": out.Cursor.Shuffle, "repeat": out.Cursor.Repeat}, nil
 		case "volume":
 			v, valid := volumeArg(args)
 			if !valid {

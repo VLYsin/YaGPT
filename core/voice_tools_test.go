@@ -235,3 +235,53 @@ func TestVolumeTargetValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestMusicControlNowPlayingAndModes(t *testing.T) {
+	c := testCore(t)
+	oldTrack, oldTitle := currentMusic()
+	t.Cleanup(func() { setCurrentMusic(oldTrack, oldTitle) })
+	setCurrentMusic(queueTrack{}, "")
+	h404 := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(404) })
+	res, err := c.voiceTool(context.Background(), h404, "music_control", map[string]any{"action": "now_playing"})
+	if err != nil || res["ok"] != false || res["error"] != "nothing_playing" {
+		t.Fatalf("empty now_playing: res=%v err=%v", res, err)
+	}
+	setCurrentMusic(queueTrack{Kind: "radio", ID: "a"}, "Радио Тест")
+	res, err = c.voiceTool(context.Background(), h404, "music_control", map[string]any{"action": "now_playing"})
+	if err != nil || res["ok"] != true || res["kind"] != "radio" || res["title"] != "Радио Тест" {
+		t.Fatalf("now_playing: res=%v err=%v", res, err)
+	}
+	var calls []map[string]any
+	hq := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/media/queue/action" {
+			t.Fatalf("unexpected path: %s", r.URL.Path)
+		}
+		var body map[string]any
+		if json.NewDecoder(r.Body).Decode(&body) != nil {
+			t.Fatalf("invalid body")
+		}
+		calls = append(calls, body)
+		if shuffle, ok := body["shuffle"].(bool); ok {
+			_ = json.NewEncoder(w).Encode(map[string]any{"cursor": queueCursor{Shuffle: shuffle, Repeat: "off"}})
+			return
+		}
+		repeat, _ := body["repeat"].(string)
+		_ = json.NewEncoder(w).Encode(map[string]any{"cursor": queueCursor{Repeat: repeat}})
+	})
+	res, err = c.voiceTool(context.Background(), hq, "music_control", map[string]any{"action": "repeat", "mode": "on"})
+	if err != nil || res["ok"] != true || res["repeat"] != "all" || len(calls) != 1 || calls[0]["operation"] != "mode" || calls[0]["repeat"] != "all" {
+		t.Fatalf("repeat on: res=%v err=%v calls=%v", res, err, calls)
+	}
+	res, err = c.voiceTool(context.Background(), hq, "music_control", map[string]any{"action": "repeat", "mode": "off"})
+	if err != nil || res["ok"] != true || res["repeat"] != "off" || len(calls) != 2 {
+		t.Fatalf("repeat off: res=%v err=%v", res, err)
+	}
+	res, err = c.voiceTool(context.Background(), hq, "music_control", map[string]any{"action": "shuffle", "mode": "on"})
+	if err != nil || res["ok"] != true || res["shuffle"] != true || len(calls) != 3 || calls[2]["shuffle"] != true {
+		t.Fatalf("shuffle on: res=%v err=%v calls=%v", res, err, calls)
+	}
+	res, err = c.voiceTool(context.Background(), hq, "music_control", map[string]any{"action": "repeat", "mode": "maybe"})
+	if err != nil || res["ok"] != false || res["error"] != "invalid_mode" || len(calls) != 3 {
+		t.Fatalf("invalid mode: res=%v err=%v calls=%d", res, err, len(calls))
+	}
+}

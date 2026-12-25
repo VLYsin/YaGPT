@@ -11,7 +11,7 @@
 
 ## Требования
 
-- Python 3.10+ (рекомендуется 3.11+); пакеты `numpy` и `ai-edge-litert` (см. `core/scripts/wake-tflite-requirements.txt`). TensorFlow не нужен.
+- Python 3.10+ (рекомендуется 3.11+); пакеты `numpy`, `ai-edge-litert`, а для моделей microWakeWord — `pymicro-wakeword` (см. `core/scripts/wake-tflite-requirements.txt`). TensorFlow не нужен.
 - Модель TFLite, обученная/экспортированная под движок прошивки: только стандартные операции (`CONCATENATION`, `CONV_2D`, `DEPTHWISE_CONV_2D`, `DEQUANTIZE`, `QUANTIZE`, `SOFTMAX`, `STRIDED_SLICE`, `SUM`, `TRANSPOSE`, `HARD_SWISH`, `MUL`), входы `frames/state_0..6`, выходы `logits/state_0_new..6_new`. В `station-custom-wake-word` это делает `tools/sonet_export_engine.py` + `tfl_add_metadata.py --fix-io`.
 - **Важно:** заводская модель Яндекса из прошивки содержит custom op `LINEAR_FP16`, который `ai-edge-litert` не загружает. Для локального TFLite нужна своя модель (например «Сонет»/«Алиса» из station-custom-wake-word); файлы прошивки и заводские модели в репозиторий не входят.
 
@@ -43,7 +43,28 @@ WantedBy=default.target
 2. В окружении контейнера Core задайте `YAGPT_WAKE_TFLITE_URL` (по умолчанию `http://172.17.0.1:18783/recognize`, т.е. хост из Docker).
 3. Ядро в `wakeRecognizeTarget()` выбирает TFLite-эндпоинт, когда в настройках выбран `local_tflite`; иначе используется прежний Vosk/Whisper `YAGPT_WAKE_ASR_URL`. Ответ `/recognize`: `kind` (`gemini`, `gpt`, `stop`, `snooze`, `resume`) и/или `text`; `speech-check`/`transcribe` по-прежнему идут в Vosk/Whisper.
 
+
+## Модели microWakeWord (Hugging Face)
+
+Скрипт также понимает потоковые модели формата [microWakeWord](https://github.com/kahrendt/microWakeWord) (Home Assistant / ESPHome): один вход `[1,T,40]` int8, один выход вероятности `[1,1]`, рядом с моделью лежит JSON-конфиг (`"type":"micro"`, `probability_cutoff`, `sliding_window_size`). Формат определяется автоматически по тензорам; признаки (`pymicro-features`) и инференс идут через `pymicro-wakeword`, состояние модели сбрасывается перед каждой фразой.
+
+Проверенные модели:
+
+- русская «Ирина» — `droman42/microwakeword-irina-ru` на Hugging Face (`irina.tflite` + `irina.json`, 60 КБ). Лицензия модели **CC BY-NC-SA 4.0**: её нельзя включать в репозиторий и релизы, скачайте её сами на ПК/сервер и укажите путь в настройках;
+- `alexa`, `hey_jarvis`, `hey_mycroft`, `okay_nabu` — входят в пакет `pymicro-wakeword` (Apache-2.0), отдельно скачивать не нужно.
+
+Запуск (одно слово модели соответствует одному событию; `--kind` или `--map 0=...` задаёт `kind` для ядра — `gemini`, `gpt`, `stop`, `snooze` или `resume`):
+
+```sh
+/tmp/wakenv/bin/python core/scripts/wake-tflite.py irina.tflite --serve --bind 127.0.0.1:18783 --kind gemini
+/tmp/wakenv/bin/python core/scripts/wake-tflite.py irina.tflite --wav irina.wav --kind gemini
+```
+
+Порог берётся из JSON модели (`probability_cutoff`, у «Ирины» 0.97); `--threshold`/`WAKE_TFLITE_THRESHOLD` его переопределяет. `GET /healthz` показывает `mode: micro` и порог.
+
+Результат проверки 2026-12-25 (синтез Piper, 16 кГц моно): «Ирина» голосом `denis` — `score 0.9961`, `kind gemini` (порог 0.97); тот же голос с паузами по краям — 0.958, женский голос — ниже порога; `alexa` на голосе `lessac` — 0.625. Это подтверждает загрузку, признаки и инференс microWakeWord-модели, но не заменяет проверку на живом голосе в комнате.
+
 ## Ограничения
 
-- Проверено: загрузка модели/инференс-цепочка на стороне скрипта и выбор движка в ядре (тесты Core); заводская модель не запускается из-за `LINEAR_FP16`; для проверки на реальном слове нужна совместимая модель и запись голоса.
+- Проверено: загрузка модели/инференс-цепочка на стороне скрипта и выбор движка в ядре (тесты Core); модели microWakeWord (русская «Ирина» с Hugging Face и встроенная `alexa` из pymicro-wakeword) загружаются и дают оценку на синтезированной речи; заводская модель прошивки не запускается из-за `LINEAR_FP16`. Для реальной комнаты нужна проверка на живом голосе.
 - `wake-tflite.py` не выполняет VAD/сегментацию — получает уже обрезанный фрагмент от станции, как и Vosk-режим.
