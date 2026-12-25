@@ -84,7 +84,7 @@ YaGPT turns a Yandex Station Mini 2 (model **YA00020**) into a private, self-hos
 │   ├── compose.yaml
 │   └── Dockerfile
 └── client/        # station client (Go, ARM64)
-    ├── cmd/       # station-client, station-display, station-button-input, wake-router, tap-fixture-recv, station-airplay, station-esphome
+    ├── cmd/       # station-client, station-display, station-button-input, wake-router, tap-fixture-recv, station-airplay, station-esphome, station-sendspin
     ├── internal/  # wakediag, esphomeapi, esphomevoice, sendspin
     ├── station/   # init scripts and station service scripts
     ├── scripts/   # build-airplay.sh and station lab/service scripts
@@ -179,9 +179,9 @@ YaGPT turns a Yandex Station Mini 2 (model **YA00020**) into a private, self-hos
    /data/opt/bin/yagpt-station doctor
    ```
 
-6. Optional AirPlay 2 receiver: `VERSION=0.1.0 sh scripts/build-airplay.sh /tmp/yagpt-station-airplay`; copy to `/data/opt/bin/yagpt-station-airplay` and run `-check` first. See [client/docs/airplay.md](client/docs/airplay.md).
+6. Optional AirPlay 2 receiver: `VERSION=0.3.0 sh scripts/build-airplay.sh /tmp/yagpt-station-airplay`; copy to `/data/opt/bin/yagpt-station-airplay` and run `-check` first. See [client/docs/airplay.md](client/docs/airplay.md).
 7. Optional Bluetooth proxy: copy `client/btproxy/` to the station, run `./install.sh --yes` as root and reboot. See [client/docs/bt-proxy.md](client/docs/bt-proxy.md).
-8. Optional ESPHome voice satellite: `go build -o /tmp/yagpt-station-esphome ./cmd/station-esphome`; run `-listen :6053 -name yagpt-station -mac AA:BB:CC:DD:EE:FF` (add `-api-key <base64>` for Noise; trigger with SIGUSR1 or `-trigger-stdin`). See [client/docs/pulsar.md](client/docs/pulsar.md).
+8. Optional ESPHome voice satellite: `go build -o /tmp/yagpt-station-esphome ./cmd/station-esphome`; run `-listen :6053 -name yagpt-station -mac AA:BB:CC:DD:EE:FF` (add `-api-key <base64>` for Noise; trigger with SIGUSR1 or `-trigger-stdin`). Optional Sendspin player: `go build -o /tmp/yagpt-station-sendspin ./cmd/station-sendspin` (PCM phase 3). See [client/docs/pulsar.md](client/docs/pulsar.md).
 9. Optional offline station bundle helper: `go build -o /tmp/yagpt-provision ./cmd/yagpt-provision` and `prepare`/`check` — see `core/docs/provisioning.md`.
 
 ### Core (server)
@@ -356,7 +356,7 @@ YaGPT превращает колонку Яндекс Станция Мини 2
 │   ├── compose.yaml
 │   └── Dockerfile
 └── client/        # клиент станции (Go, ARM64)
-    ├── cmd/       # station-client, station-display, station-button-input, wake-router, tap-fixture-recv, station-airplay, station-esphome
+    ├── cmd/       # station-client, station-display, station-button-input, wake-router, tap-fixture-recv, station-airplay, station-esphome, station-sendspin
     ├── internal/  # wakediag, esphomeapi, esphomevoice, sendspin
     ├── station/   # init-скрипты и служебные скрипты станции
     ├── scripts/   # build-airplay.sh и лабораторные/сервисные скрипты
@@ -451,9 +451,9 @@ YaGPT превращает колонку Яндекс Станция Мини 2
    /data/opt/bin/yagpt-station doctor
    ```
 
-6. Опционально приёмник AirPlay 2: `VERSION=0.1.0 sh scripts/build-airplay.sh /tmp/yagpt-station-airplay`; скопируйте в `/data/opt/bin/yagpt-station-airplay` и сначала выполните `-check`. См. [client/docs/airplay.md](client/docs/airplay.md).
+6. Опционально приёмник AirPlay 2: `VERSION=0.3.0 sh scripts/build-airplay.sh /tmp/yagpt-station-airplay`; скопируйте в `/data/opt/bin/yagpt-station-airplay` и сначала выполните `-check`. См. [client/docs/airplay.md](client/docs/airplay.md).
 7. Опционально Bluetooth-прокси: скопируйте `client/btproxy/` на станцию, выполните `./install.sh --yes` от root и перезагрузитесь. См. [client/docs/bt-proxy.md](client/docs/bt-proxy.md).
-8. Опционально ESPHome-спутник: `go build -o /tmp/yagpt-station-esphome ./cmd/station-esphome`; запуск `-listen :6053 -name yagpt-station -mac AA:BB:CC:DD:EE:FF` (добавьте `-api-key <base64>` для Noise; триггер — SIGUSR1 или `-trigger-stdin`). См. [client/docs/pulsar.md](client/docs/pulsar.md).
+8. Опционально ESPHome-спутник: `go build -o /tmp/yagpt-station-esphome ./cmd/station-esphome`; запуск `-listen :6053 -name yagpt-station -mac AA:BB:CC:DD:EE:FF` (добавьте `-api-key <base64>` для Noise; триггер — SIGUSR1 или `-trigger-stdin`). Опционально Sendspin-плеер: `go build -o /tmp/yagpt-station-sendspin ./cmd/station-sendspin` (PCM, фаза 3). См. [client/docs/pulsar.md](client/docs/pulsar.md).
 9. Опционально офлайн-комплект станции: `go build -o /tmp/yagpt-provision ./cmd/yagpt-provision` и `prepare`/`check` — см. `core/docs/provisioning.md`.
 
 ### Ядро (сервер)
