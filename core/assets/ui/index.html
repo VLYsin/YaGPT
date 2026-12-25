@@ -19,23 +19,24 @@
   </div>
 </section>
 <div id="app" hidden>
-<header><div class="brand"><span class="logo" aria-hidden="true">Y</span><div><b>YaGPT Core</b><small>Панель голосового сервера</small></div></div><div class="top-tools"><span id="health" class="chip">Проверка…</span><button type="button" class="quiet" id="theme" aria-label="Переключить тему">Тема</button><a href="/swagger/" class="button quiet">Swagger ↗</a><div id="session" class="session-badge" hidden><span class="dot"></span>Доступ открыт<button id="logout" type="button" class="quiet small">Выйти</button></div></div></header>
-<div class="layout"><aside><nav aria-label="Основные разделы">
-<a href="#overview" data-group="overview">Обзор</a>
-<a href="#device" data-group="device">Устройство</a>
-<a href="#voice" data-group="voice">Голос и модели</a>
-<a href="#home" data-group="integrations">Интеграции</a>
-<a href="#organizer" data-group="planner">Планировщик</a>
+<header><div class="top-title"><span class="crumb">YaGPT Core</span><b>Панель управления</b></div><div class="top-tools"><span id="health" class="chip">Проверка…</span><button type="button" class="quiet" id="theme" aria-label="Переключить тему">Тема</button><a href="/swagger/" class="button quiet">Swagger ↗</a><div id="session" class="session-badge" hidden><span class="dot"></span>Доступ открыт<button id="logout" type="button" class="quiet small">Выйти</button></div></div></header>
+<div class="layout"><aside><div class="side-brand"><span class="logo" aria-hidden="true">Y</span><div><b>YaGPT Core</b><small>Голосовой сервер</small></div></div><nav aria-label="Основные разделы">
+<span class="nav-label">Навигация</span>
+<a href="#overview" data-group="overview"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg><span>Обзор</span></a>
+<a href="#device" data-group="device"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="3"/><circle cx="12" cy="14" r="3"/><path d="M12 7h.01"/></svg><span>Устройство</span></a>
+<a href="#voice" data-group="voice"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/></svg><span>Голос и модели</span></a>
+<a href="#home" data-group="integrations"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7V3M15 7V3M7 7h10v4a5 5 0 0 1-10 0V7zM12 16v5"/></svg><span>Интеграции</span></a>
+<a href="#organizer" data-group="planner"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M4 10h16M8 3v4M16 3v4"/></svg><span>Планировщик</span></a>
 </nav>
 <div class="aside-note"><span id="station-dot" class="dot muted-dot"></span> <span id="station-status">Состояние станции неизвестно</span></div></aside>
 <main id="main" tabindex="-1">
 <div id="subnav" class="subnav" aria-label="Подразделы" hidden></div>
 <div id="notice" role="status" aria-live="polite" hidden></div>
 
-<section id="overview" class="page"><p class="eyebrow">Сервер</p><h1>Обзор</h1><p class="lead">Состояние локального голосового контура.</p>
+<section id="overview" class="page"><div class="hero"><div class="hero-copy"><p class="eyebrow">Сервер</p><h1>Единая панель <span class="accent">управления</span></h1><p class="lead">Состояние локального голосового контура: станция, голосовые движки и очередь запросов.</p></div><div class="hero-card"><div class="hero-card-head"><span class="live-dot"></span>Время сервера</div><div id="dot-clock" class="dot-clock" aria-hidden="true"></div><div class="hero-card-foot"><span id="clock">—</span><span class="chip ok" id="clock-state">Онлайн</span></div></div></div>
 <div class="tools"><button id="refresh-status" type="button">Обновить состояние</button></div>
-<dl class="facts"><dt>Версия</dt><dd id="version">—</dd><dt>Голосовая очередь</dt><dd id="busy">—</dd><dt>Голос</dt><dd id="voice-mode">—</dd><dt>Голосовой мост</dt><dd id="voice-bridge">—</dd><dt>Станция</dt><dd id="station-detail">—</dd><dt>Время сервера</dt><dd id="clock">—</dd></dl>
-<h2>Быстрый старт</h2><ol class="steps"><li>Введи локальный ключ доступа в поле выше.</li><li>Отправь фразу в <a href="#chat">Чате</a> через тестовый провайдер.</li><li>Открой <a href="#voice">Голос</a>, чтобы получить WAV без микрофона.</li></ol><details><summary>Диагностика событий</summary><p>Только локальные метрики. Без расшифровок запросов.</p><button id="ev-read">Загрузить следующие события</button><button id="ev-reset" class="quiet">С начала</button><p id="ev-status" role="status"></p><div id="ev-rows" class="records"></div></details></section>
+<div class="kpis"><div class="kpi"><span>Версия</span><b id="version">—</b><small>YaGPT Core</small></div><div class="kpi"><span>Голосовая очередь</span><b id="busy">—</b><small>Обработка запросов</small></div><div class="kpi"><span>Голос</span><b id="voice-mode">—</b><small>Активный ассистент</small></div><div class="kpi"><span>Голосовой мост</span><b id="voice-bridge">—</b><small>Готовность</small></div><div class="kpi"><span>Станция</span><b id="station-detail">—</b><small>Подключённый клиент</small></div></div>
+<h2>Быстрый старт</h2><ol class="steps"><li>Ключ доступа хранится в <code>state/api-token</code> и вводится на странице входа.</li><li>Отправь фразу в <a href="#chat">Чате</a> через тестовый провайдер.</li><li>Открой <a href="#voice">Голос</a>, чтобы получить WAV без микрофона.</li></ol><details><summary>Диагностика событий</summary><p>Только локальные метрики. Без расшифровок запросов.</p><button id="ev-read">Загрузить следующие события</button><button id="ev-reset" class="quiet">С начала</button><p id="ev-status" role="status"></p><div id="ev-rows" class="records"></div></details></section>
 
 <section id="device" class="page" hidden><p class="eyebrow">Устройства</p><h1>Станция</h1><p class="lead">Связь с клиентом и настройки голосовых ответов.</p>
 <div class="tools"><button id="device-read">Обновить состояние</button></div><dl class="facts"><dt>Подключение</dt><dd id="dev-online">Не проверено</dd><dt>Устройство</dt><dd id="dev-id">—</dd><dt>Последняя связь</dt><dd id="dev-seen">—</dd><dt>Провайдер</dt><dd id="dev-active">—</dd><dt>Часовой пояс</dt><dd id="dev-zone">—</dd><dt>Возможности протокола</dt><dd id="dev-caps">Нет данных</dd><dt>Последний запрос</dt><dd id="dev-timing">Нет данных</dd></dl>
