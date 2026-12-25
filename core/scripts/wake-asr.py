@@ -156,13 +156,21 @@ def _kind(text: str) -> str:
         return "gpt"
     return ""
 
+def _wake_alias_ok(n: str) -> bool:
+    return any(k in n for k in ("жим", "жем", "джем", "джейм", "гем", "gemini"))
+
+
+def _gpt_alias_ok(n: str) -> bool:
+    return any(k in n for k in ("джип", "джеп", "гпт", "gpt", "джипити"))
+
+
 def classify(vtext: str, wav: bytes) -> str:
     wraw = _whisper_text(wav)
     global _whisper_last
     _whisper_last = wraw
     wn = _norm(wraw)
     words = wraw.lower().split()
-    if any(k in wn for k in ("жим", "жем", "джем", "джейм", "гем", "gemini")):
+    if _wake_alias_ok(wn):
         extra = ""
         if words:
             i = 1
@@ -170,37 +178,36 @@ def classify(vtext: str, wav: bytes) -> str:
                 i = 2
             extra = " ".join(words[i:]).strip()
         return ("gemini " + extra) if extra else "гемини"
-    if any(k in wn for k in ("джип", "джеп", "гпт", "gpt")):
+    if _gpt_alias_ok(wn):
         return "джи пи ти"
     vk_wake = _kind(vtext)
-    if vk_wake == "gemini":
-        # The Vosk grammar already contains only wake/control words. Whisper can
-        # mishear a short name (observed: "миню"), so a grammar hit is accepted
-        # without an extra Whisper veto; the transcript stays in the log.
+    if vk_wake == "gemini" and wn and len(wn) <= 8:
+        # The operator's voice is often transcribed by Whisper as a short word
+        # like "миню"/"инепри"; long unrelated Whisper phrases are rejected.
         return "гемини"
-    if vk_wake == "gpt":
+    if vk_wake == "gpt" and wn and len(wn) <= 8:
         return "джи пи ти"
-    vk = _cmd_kind(vtext)
     vt = " " + " ".join((vtext or "").lower().split()) + " "
-    alarm_whisper = any(k in wn for k in ("будильник", "будейник", "будиник", "будильн", "таймер"))
+    alarm_whisper = any(k in wn for k in ("будильник", "будейник", "будиник", "будинн", "будильн", "таймер"))
     alarm_vosk = any(w in vt for w in ("будильник", "таймер"))
+    vk = _cmd_kind(vtext)
+    stop_words = ("стоп", "топ", "убери", "удали", "отключ", "выключ", "сними", "останов", "stop")
     if alarm_whisper or alarm_vosk:
-        if vk in ("stop", "snooze", "resume"):
-            return {"stop": "стоп", "snooze": "пауза", "resume": "продолжи"}[vk]
-        if any(k in wn for k in ("стоп", "топ", "убери", "удали", "отключ", "выключ", "сними", "останов", "stop")):
+        if vk == "stop" and any(k in wn for k in stop_words):
             return "стоп"
-        if any(k in wn for k in ("пауз", "отлож", "pause")):
+        if vk == "snooze" and any(k in wn for k in ("пауз", "отлож", "pause")):
             return "пауза"
-        if any(k in wn for k in ("продолж", "resume", "continue")):
+        if vk == "resume" and any(k in wn for k in ("продолж", "resume", "continue")):
             return "продолжи"
-    if vk == "cancel":
+        if vk == "cancel" and any(k in wn for k in stop_words):
+            return "стоп"
+        return ""
+    # Plain commands need Whisper confirmation as well.
+    if any(k in wn for k in ("стоп", "отмен", "cancel", "stop", "топ")):
         return "cancel"
-    if vk == "stop":
-        # "стоп" without "будильник/таймер" stops the dialog, never an alarm.
-        return "cancel"
-    if vk == "snooze":
+    if any(k in wn for k in ("пауз", "pause", "отлож")):
         return "пауза"
-    if vk == "resume":
+    if any(k in wn for k in ("продолж", "resume", "continue")):
         return "продолжи"
     return ""
 

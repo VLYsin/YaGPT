@@ -73,6 +73,10 @@ func wakeKindForText(text string) string {
 	if len(parts) == 0 || len(parts) > 9 {
 		return ""
 	}
+	// wake-asr returns "cancel" for a plain "стоп"/"отмена" (dialog stop, not an alarm).
+	if len(parts) == 1 && parts[0] == "cancel" {
+		return "cancel"
+	}
 	// Only a clean wake phrase counts: repeated identical words are tolerated,
 	// but mixed grammar output (e.g. "pause stop gemini resume") is rejected to
 	// avoid replying to background speech.
