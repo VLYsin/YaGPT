@@ -38,6 +38,8 @@ const (
 	bridgeSilence    = 1200 * time.Millisecond
 	bridgeMinSpeech  = 200 * time.Millisecond
 	bridgeMaxCapture = 8 << 20
+	// Short wait for the dedicated browser to expose an active capture stream.
+	bridgeBrowserWait = 1500 * time.Millisecond
 )
 
 type voiceBridge struct {
@@ -96,7 +98,7 @@ func (b *voiceBridge) Exchange(ctx context.Context, wav []byte) ([]byte, error) 
 	if validWav(wav, true) != nil {
 		return nil, errWav
 	}
-	active, e := b.prepareBrowserAudio(ctx)
+	active, e := b.waitForBrowserAudio(ctx, bridgeBrowserWait)
 	if e != nil {
 		return nil, errors.Join(errVoiceBridgeUnavailable, e)
 	}

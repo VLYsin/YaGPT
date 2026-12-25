@@ -210,6 +210,31 @@ func (b *voiceBridge) prepareBrowserAudio(ctx context.Context) (bool, error) {
 	return b.prepareBrowserAudioWith(ctx, runPactl, chromiumPIDsWithProfile(browserProfilePath()))
 }
 
+// waitForBrowserAudio re-checks the dedicated browser routing for a short while,
+// like the Alisa voice controller: Chromium may recreate or resume its capture
+// stream right as a turn starts.
+func (b *voiceBridge) waitForBrowserAudio(ctx context.Context, timeout time.Duration) (bool, error) {
+	return waitForBrowserAudioWith(ctx, timeout, b.prepareBrowserAudio)
+}
+
+func waitForBrowserAudioWith(ctx context.Context, timeout time.Duration, probe func(context.Context) (bool, error)) (bool, error) {
+	deadline := time.Now().Add(timeout)
+	for {
+		active, err := probe(ctx)
+		if err != nil {
+			return false, err
+		}
+		if active || !time.Now().Before(deadline) {
+			return active, nil
+		}
+		select {
+		case <-ctx.Done():
+			return false, ctx.Err()
+		case <-time.After(150 * time.Millisecond):
+		}
+	}
+}
+
 // browserStatus reports best-effort bridge diagnostics for /v1/voice/bridge/status.
 func (b *voiceBridge) browserStatus(ctx context.Context) map[string]any {
 	profile := browserProfilePath()

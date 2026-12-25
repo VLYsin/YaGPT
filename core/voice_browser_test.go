@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestPrepareBrowserAudioRoutesStreams(t *testing.T) {
@@ -79,5 +80,29 @@ func TestSafeBridgeError(t *testing.T) {
 	}
 	if got := safeBridgeError(errors.New("Connection failure: Connection refused (raw pactl stderr)")); got != "voice bridge: audio device operation failed" {
 		t.Fatalf("raw stderr leaked: %q", got)
+	}
+}
+
+func TestWaitForBrowserAudio(t *testing.T) {
+	calls := 0
+	active, err := waitForBrowserAudioWith(context.Background(), 300*time.Millisecond, func(context.Context) (bool, error) {
+		calls++
+		return calls >= 3, nil
+	})
+	if err != nil || !active || calls != 3 {
+		t.Fatalf("active=%v err=%v calls=%d", active, err, calls)
+	}
+	fail := errors.New("voice bridge: виртуальный микрофон заглушён")
+	if _, err := waitForBrowserAudioWith(context.Background(), time.Second, func(context.Context) (bool, error) {
+		return false, fail
+	}); !errors.Is(err, fail) {
+		t.Fatalf("expected immediate error, got %v", err)
+	}
+	start := time.Now()
+	active, err = waitForBrowserAudioWith(context.Background(), 200*time.Millisecond, func(context.Context) (bool, error) {
+		return false, nil
+	})
+	if err != nil || active || time.Since(start) < 150*time.Millisecond {
+		t.Fatalf("timeout: active=%v err=%v elapsed=%v", active, err, time.Since(start))
 	}
 }

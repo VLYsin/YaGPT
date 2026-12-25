@@ -33,3 +33,24 @@ func TestVoiceBridgeProbeLive(t *testing.T) {
 	}
 	t.Logf("route ok via %s, peak rms %.0f", res.Source, res.PeakRMS)
 }
+
+func TestVoiceBridgeRuntimeStatusLive(t *testing.T) {
+	if os.Getenv("YAGPT_VOICE_BRIDGE_LIVE_TEST") != "1" {
+		t.Skip("live PulseAudio status test is opt-in")
+	}
+	b := newVoiceBridge()
+	if !b.enabled {
+		t.Fatal("YAGPT_VOICE_BRIDGE=1 required")
+	}
+	st := b.browserStatus(context.Background())
+	if msg, _ := st["browser_error"].(string); msg != "" {
+		t.Fatalf("status failed on live PulseAudio: %s", msg)
+	}
+	if _, ok := st["browser_capture"].(bool); !ok {
+		t.Fatalf("browser_capture missing: %+v", st)
+	}
+	if _, ok := st["browser_running"].(bool); !ok {
+		t.Fatalf("browser_running missing: %+v", st)
+	}
+	t.Logf("status ok: %+v", st)
+}
