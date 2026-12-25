@@ -166,6 +166,29 @@ def _gpt_alias_ok(n: str) -> bool:
     return any(k in n for k in ("джип", "джеп", "жип", "жеп", "гпт", "gpt", "джипити"))
 
 
+_BACKGROUND_NOTES = ("субтитр", "редактор", "корректор", "музыкамузыка", "спокойнаямузыка", "телефонныйзвонок", "аплодисмент")
+_COMMAND_HINTS = (
+    "громкост", "голос", "звук", "тише", "громче", "таймер", "будильник", "напомн",
+    "заметк", "покупк", "список", "секундомер", "погод", "включ", "выключ", "постав",
+    "сделай", "расскаж", "скажи", "ответ", "что", "как", "где", "когда", "сколько",
+    "почему", "зачем", "какой", "какая", "какие", "который", "кто", "чем", "можно",
+    "нужно", "давай", "открой", "закрой", "музык", "песн", "радио", "ютуб", "свет",
+    "телевизор", "новост", "курс", "время", "позвони", "напиши", "переведи", "посчит",
+    "убери", "отключ", "удали", "стоп", "пауза", "продолж", "привет", "пока",
+)
+
+
+def _wake_cyrillic(vtext: str) -> bool:
+    t = " " + " ".join((vtext or "").lower().split()) + " "
+    return any(w in t for w in ("джемини", "джимини", "жимини", "жемини", "гемини"))
+
+
+def _command_like(n: str) -> bool:
+    if not n or any(b in n for b in _BACKGROUND_NOTES):
+        return False
+    return any(k in n for k in _COMMAND_HINTS)
+
+
 def _edit_distance(a: str, b: str, limit: int = 2) -> int:
     if abs(len(a) - len(b)) > limit:
         return limit + 1
@@ -241,6 +264,11 @@ def classify(vtext: str, wav: bytes) -> str:
         return "гемини"
     if vk_wake == "gpt" and wn and (len(wn) <= 8 or _wake_prefix_ok(wn)):
         return "джи пи ти"
+    if vk_wake == "gemini" and _wake_cyrillic(vtext) and _command_like(wn):
+        # Russian Vosk confidently heard the wake word, while Whisper heard
+        # only the command part ("минягромкостьголоса"). Accept and mark that
+        # the utterance contains speech after the wake word.
+        return "gemini " + (wraw.strip() or "команда")
     vt = " " + " ".join((vtext or "").lower().split()) + " "
     alarm_whisper = any(k in wn for k in ("будильник", "будейник", "будиник", "будинн", "будильн", "таймер"))
     alarm_vosk = any(w in vt for w in ("будильник", "таймер"))

@@ -460,7 +460,7 @@ func captureWorker(parent context.Context, c *client, startEngine string) (strin
 		}
 		// A longer utterance, or one where Vosk heard extra speech after the name,
 		// already contains the question.
-		if ms >= 2200 || (ms >= 1600 && wakeHasExtraSpeech(text)) {
+		if ms >= 2200 || (ms >= 1200 && wakeHasExtraSpeech(text)) {
 			logInfof("wake direct question: kind=%s ms=%d", kind, ms)
 			stopListen()
 			if !wakeTurn(ctx, c, wav, kind) {
