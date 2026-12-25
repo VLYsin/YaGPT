@@ -181,10 +181,23 @@ def classify(vtext: str, wav: bytes) -> str:
     if vk_wake == "gpt":
         return "джи пи ти"
     vk = _cmd_kind(vtext)
+    vt = " " + " ".join((vtext or "").lower().split()) + " "
+    alarm_whisper = any(k in wn for k in ("будильник", "будейник", "будиник", "будильн", "таймер"))
+    alarm_vosk = any(w in vt for w in ("будильник", "таймер"))
+    if alarm_whisper or alarm_vosk:
+        if vk in ("stop", "snooze", "resume"):
+            return {"stop": "стоп", "snooze": "пауза", "resume": "продолжи"}[vk]
+        if any(k in wn for k in ("стоп", "топ", "убери", "удали", "отключ", "выключ", "сними", "останов", "stop")):
+            return "стоп"
+        if any(k in wn for k in ("пауз", "отлож", "pause")):
+            return "пауза"
+        if any(k in wn for k in ("продолж", "resume", "continue")):
+            return "продолжи"
     if vk == "cancel":
         return "cancel"
     if vk == "stop":
-        return "стоп"
+        # "стоп" without "будильник/таймер" stops the dialog, never an alarm.
+        return "cancel"
     if vk == "snooze":
         return "пауза"
     if vk == "resume":
