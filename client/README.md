@@ -51,6 +51,8 @@ GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /tm
 VERSION=0.3.0 sh scripts/build-airplay.sh /tmp/yagpt-station-airplay
 ```
 
+Local QEMU smoke results (ARM64 binaries without a real station): [docs/station-lab-smoke.md](docs/station-lab-smoke.md).
+
 Station installation (paths, `config.json`, init script) and update steps: [Root README → Installation](../README.md#installation) · [Updating](../README.md#updating).
 
 ### AirPlay 2 receiver
@@ -132,6 +134,8 @@ GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /tm
 # AirPlay 2 receiver with the embedded PCM helper (ARM64, packaged)
 VERSION=0.3.0 sh scripts/build-airplay.sh /tmp/yagpt-station-airplay
 ```
+
+Результаты локального QEMU-smoke (ARM64-бинарники, без реальной станции): [docs/station-lab-smoke.md](docs/station-lab-smoke.md).
 
 Установка станции (пути, `config.json`, init-скрипт) и шаги обновления: [Root README → Установка](../README.md#установка) · [Обновление](../README.md#обновление).
 
