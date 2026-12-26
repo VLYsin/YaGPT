@@ -13,8 +13,24 @@ import (
 	"time"
 )
 
-func deviceCapabilities(c deviceConfig) map[string]any {
-	return map[string]any{"protocol": 1, "turn": true, "turn_path": "/device/v1/turn", "provider": "chatgpt_voice", "model": "", "timezone": c.Timezone, "input": map[string]any{"format": "wav", "sample_rate": 16000, "channels": 1, "max_bytes": maxAudio, "max_seconds": 20}, "output": map[string]any{"format": "wav", "sample_rate": 16000, "channels": 1}}
+// Preserve the device protocol's historical browser label; implicit turns
+// can also use the configured Gemini or Realtime route.
+func deviceVoiceProvider(v voiceEngine, engine string) string {
+	switch engine {
+	case "gemini":
+		return "gemini_live"
+	case "gpt", "chatgpt":
+		return "chatgpt_voice"
+	}
+	switch mode := voiceModeName(v); mode {
+	case "gemini_live", "realtime_api":
+		return mode
+	}
+	return "chatgpt_voice"
+}
+
+func deviceCapabilities(c deviceConfig, voice voiceEngine) map[string]any {
+	return map[string]any{"protocol": 1, "turn": true, "turn_path": "/device/v1/turn", "provider": deviceVoiceProvider(voice, ""), "model": "", "timezone": c.Timezone, "input": map[string]any{"format": "wav", "sample_rate": 16000, "channels": 1, "max_bytes": maxAudio, "max_seconds": 20}, "output": map[string]any{"format": "wav", "sample_rate": 16000, "channels": 1}}
 }
 
 // Trusted in-process calls only. Paths and bodies are created by this package;
@@ -36,8 +52,8 @@ func turnLocal(ctx context.Context, s *core, h http.Handler, method, path string
 	return w.Code
 }
 
-// turn relays one utterance to the official ChatGPT Voice browser session over
-// the virtual audio bridge. No local recognition or synthesis is involved.
+// turn sends a single WAV to the selected voice engine. Tool actions require
+// execute=true, independently of the chosen assistant.
 func (d *deviceGateway) turn(s *core, h http.Handler, c deviceConfig, w http.ResponseWriter, r *http.Request) {
 	var id [16]byte
 	if _, e := rand.Read(id[:]); e != nil {
@@ -46,8 +62,8 @@ func (d *deviceGateway) turn(s *core, h http.Handler, c deviceConfig, w http.Res
 	}
 	w.Header().Set("X-Request-ID", hex.EncodeToString(id[:]))
 	q, e := url.ParseQuery(r.URL.RawQuery)
-	if e != nil || len(q) > 2 {
-		fail(w, 400, "invalid_turn_options", "Invalid execute/session_id options")
+	if e != nil {
+		fail(w, 400, "invalid_turn_options", "Invalid turn options")
 		return
 	}
 	for k, vals := range q {
@@ -76,10 +92,8 @@ func (d *deviceGateway) turn(s *core, h http.Handler, c deviceConfig, w http.Res
 			return
 		}
 	}
-	eventProvider := "chatgpt_voice"
-	if q.Get("engine") == "gemini" {
-		eventProvider = "gemini_live"
-	}
+	engine := q.Get("engine")
+	eventProvider := deviceVoiceProvider(s.voice, engine)
 	s.work(w, r, func(ctx context.Context) {
 		start := time.Now()
 		outcome := "error"
@@ -87,7 +101,7 @@ func (d *deviceGateway) turn(s *core, h http.Handler, c deviceConfig, w http.Res
 			if ctx.Err() != nil {
 				outcome = eventResult(ctx, ctx.Err())
 			}
-			logInfof("turn: device=%s engine=%q outcome=%s provider=%s ms=%d", c.ID, q.Get("engine"), outcome, eventProvider, time.Since(start).Milliseconds())
+			logInfof("turn: request=%x engine=%q outcome=%s provider=%s ms=%d", id[:6], q.Get("engine"), outcome, eventProvider, time.Since(start).Milliseconds())
 			s.events.record("turn", outcome, time.Since(start), c.ID, eventProvider, "")
 		}()
 		d.turnCount.Add(1)
@@ -107,8 +121,7 @@ func (d *deviceGateway) turn(s *core, h http.Handler, c deviceConfig, w http.Res
 			fail(w, 400, "invalid_audio", "Expected mono PCM16 16 kHz WAV, up to 20 seconds")
 			return
 		}
-		engine := q.Get("engine")
-		reply, e := s.exchangeVoiceEngine(ctx, audio, h, engine)
+		reply, e := s.exchangeVoiceEngine(ctx, audio, h, engine, q.Get("execute") == "true")
 		if !active() {
 			return
 		}
@@ -120,11 +133,7 @@ func (d *deviceGateway) turn(s *core, h http.Handler, c deviceConfig, w http.Res
 			fail(w, 502, "voice_bridge_failed", "Invalid voice bridge reply")
 			return
 		}
-		provider := "chatgpt_voice"
-		if engine == "gemini" {
-			provider = "gemini_live"
-		}
-		w.Header().Set("X-YaGPT-Provider", provider)
+		w.Header().Set("X-YaGPT-Provider", eventProvider)
 		w.Header().Set("X-YaGPT-Intent", "chat")
 		w.Header().Set("Content-Type", "audio/wav")
 		w.Header().Set("Content-Length", strconv.Itoa(len(reply)))

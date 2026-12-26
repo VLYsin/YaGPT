@@ -177,7 +177,7 @@ func (c *client) runAlarm(ctx context.Context, a scheduledAlarm) error {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			logWarnf("alarm play failed: kind=%s id=%s err=%v", a.Kind, a.ID, e)
+			logErrorf("alarm play failed: kind=%s id=%s err=%v", a.Kind, a.ID, e)
 			return e
 		}
 	}
@@ -241,6 +241,25 @@ type alarmResult struct {
 	err      error
 }
 
+// A paused timer is not a candidate for another pause, and a running
+// timer must not shadow a paused timer when the user asks to resume it.
+func timerTarget(cache alarmCache, cmd string) (scheduledAlarm, bool) {
+	var target scheduledAlarm
+	found := false
+	for _, a := range cache.Alarms {
+		if a.Kind != "timer" || a.Acknowledged || a.Played {
+			continue
+		}
+		if cmd == "resume" && !a.Paused || (cmd == "pause" || cmd == "snooze") && a.Paused {
+			continue
+		}
+		if !found || a.DueAt < target.DueAt {
+			target, found = a, true
+		}
+	}
+	return target, found
+}
+
 // Cached deadlines and network operations do not share a blocking loop. This
 // goroutine alone owns cache, retries, and in-flight occurrence identities.
 func scheduleAlarms(parent context.Context, cache alarmCache, interval time.Duration, io alarmIO) {
@@ -302,17 +321,7 @@ func scheduleAlarms(parent context.Context, cache alarmCache, interval time.Dura
 			if b, e := os.ReadFile(io.commandPath); e == nil {
 				cmd := strings.TrimSpace(string(b))
 				_ = os.Remove(io.commandPath)
-				var target scheduledAlarm
-				found := false
-				for _, a := range cache.Alarms {
-					if a.Kind == "timer" && !a.Acknowledged {
-						if !found {
-							target, found = a, true
-						} else if a.DueAt < target.DueAt {
-							target = a
-						}
-					}
-				}
+				target, found := timerTarget(cache, cmd)
 				if found {
 					var e error
 					switch cmd {
@@ -579,6 +588,7 @@ func serve(ctx context.Context, c *client, args []string) error {
 		cancel()
 		ok := e == nil
 		if ok {
+			applyLogLevel(c.cfg.LogLevel, h.LogLevel)
 			clock.setZone(h.Timezone)
 			syncClockFromServer(h.ServerTime)
 		}

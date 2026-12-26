@@ -1,0 +1,10 @@
+# Allow only the inputs consumed by the two Dockerfile stages.
+**
+!go.mod
+!go.sum
+!vendor/
+!vendor/**
+!*.go
+*_test.go
+!assets/
+!assets/**

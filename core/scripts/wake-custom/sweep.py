@@ -1,6 +1,7 @@
 import importlib.util, json, re, sys
 import numpy as np
-spec=importlib.util.spec_from_file_location('wt','/mnt/vm/projects/yagpt/core/scripts/wake-tflite.py')
+from pathlib import Path
+spec=importlib.util.spec_from_file_location('wt', Path(__file__).resolve().parents[1] / 'wake-tflite.py')
 wt=importlib.util.module_from_spec(spec); spec.loader.exec_module(wt)
 model=sys.argv[1]; smooth=int(sys.argv[2]); wt.SMOOTH=smooth
 sp=wt.Spotter(model)

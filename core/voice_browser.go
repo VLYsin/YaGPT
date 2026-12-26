@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"os"
@@ -39,6 +41,42 @@ type pactlDevice struct {
 	Mute  bool   `json:"mute"`
 }
 
+// Match only the value of Chromium's user-data-dir switch. A URL, an
+// extension or a sibling directory can also contain the profile path.
+func hasBrowserProfile(cmdline []byte, profile string) bool {
+	if !filepath.IsAbs(profile) || !bytes.Contains(cmdline, []byte("--user-data-dir")) {
+		return false
+	}
+	args := bytes.Split(cmdline, []byte{0})
+	var matched bool
+	for i := 1; i < len(args); i++ {
+		arg := string(args[i])
+		if arg == "--" {
+			break
+		}
+		dir, ok := strings.CutPrefix(arg, "--user-data-dir=")
+		if arg == "--user-data-dir" && i+1 < len(args) {
+			i++
+			dir, ok = string(args[i]), true
+		}
+		if ok {
+			if matched || !filepath.IsAbs(dir) || filepath.Clean(dir) != filepath.Clean(profile) {
+				return false
+			}
+			matched = true
+		}
+	}
+	return matched
+}
+
+// The launcher marks the isolated browser's Pulse streams so Core in Docker
+// does not need the host PID namespace or a mounted browser profile. This is
+// a routing label, not a credential. Never downgrade a mismatched tag to PID.
+func browserProfileTag(profile string) string {
+	h := sha256.Sum256([]byte(profile))
+	return hex.EncodeToString(h[:])
+}
+
 // chromiumPIDsWithProfile scans /proc for browser processes using the dedicated profile.
 func chromiumPIDsWithProfile(profile string) map[int]bool {
 	pids := map[int]bool{}
@@ -55,7 +93,7 @@ func chromiumPIDsWithProfile(profile string) map[int]bool {
 		if err != nil {
 			continue
 		}
-		if bytes.Contains(raw, []byte(profile)) {
+		if hasBrowserProfile(raw, profile) {
 			pids[pid] = true
 		}
 	}
@@ -65,12 +103,20 @@ func chromiumPIDsWithProfile(profile string) map[int]bool {
 // filterBrowserStreams keeps Chromium streams whose process uses our profile.
 func filterBrowserStreams(streams []pactlStream, pids map[int]bool) []pactlStream {
 	var out []pactlStream
+	tag := browserProfileTag(browserProfilePath())
 	for _, s := range streams {
 		if !strings.Contains(strings.ToLower(s.Properties["application.name"]), "chrom") {
 			continue
 		}
 		pid, err := strconv.Atoi(s.Properties["application.process.id"])
-		if err != nil || !pids[pid] {
+		if err != nil || pid <= 0 {
+			continue
+		}
+		if id := s.Properties["yagpt.voice-profile"]; id != "" {
+			if id != tag {
+				continue
+			}
+		} else if !pids[pid] {
 			continue
 		}
 		out = append(out, s)
@@ -95,59 +141,57 @@ func runPactl(args ...string) ([]byte, error) {
 	return out, nil
 }
 
+type pactlCommand func(args ...string) ([]byte, error)
+
+func browserCaptures(run pactlCommand, pids map[int]bool) ([]pactlStream, error) {
+	raw, err := run("-f", "json", "list", "source-outputs")
+	if err != nil {
+		return nil, err
+	}
+	var caps []pactlStream
+	if json.Unmarshal(raw, &caps) != nil {
+		return nil, errors.New("voice bridge: invalid source-outputs JSON")
+	}
+	return filterBrowserStreams(caps, pids), nil
+}
+
+func (b *voiceBridge) browserMicrophone(run pactlCommand) (pactlDevice, error) {
+	raw, err := run("-f", "json", "list", "sources")
+	if err != nil {
+		return pactlDevice{}, err
+	}
+	var sources []pactlDevice
+	if json.Unmarshal(raw, &sources) != nil {
+		return pactlDevice{}, errors.New("voice bridge: invalid sources JSON")
+	}
+	// Prefer the normal Chromium-visible remap. A muted remap is not
+	// permission to bypass it via the monitor.
+	for _, name := range []string{b.inputSink + "_mic", b.inputSink + ".monitor"} {
+		for _, s := range sources {
+			if s.Name == name {
+				if s.Mute {
+					return pactlDevice{}, errors.New("voice bridge: виртуальный микрофон заглушён")
+				}
+				return s, nil
+			}
+		}
+	}
+	return pactlDevice{}, errors.New("voice bridge: виртуальный микрофон не найден")
+}
+
 // prepareBrowserAudio restores routing and unmute for the dedicated browser's
-// PulseAudio streams. Global defaults and other browser profiles are untouched.
-func (b *voiceBridge) prepareBrowserAudioWith(ctx context.Context, run func(args ...string) ([]byte, error), pids map[int]bool) (bool, error) {
+// PulseAudio streams before a voice turn. GET status never calls this.
+func (b *voiceBridge) prepareBrowserAudioWith(ctx context.Context, run pactlCommand, pids map[int]bool) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
-	rawCaps, err := run("-f", "json", "list", "source-outputs")
-	if err != nil {
+	caps, err := browserCaptures(run, pids)
+	if err != nil || len(caps) == 0 {
 		return false, err
 	}
-	var allCaps []pactlStream
-	if err := json.Unmarshal(rawCaps, &allCaps); err != nil {
-		return false, errors.New("voice bridge: invalid source-outputs JSON")
-	}
-	caps := filterBrowserStreams(allCaps, pids)
-	if len(caps) == 0 {
-		return false, nil
-	}
-	rawSources, err := run("-f", "json", "list", "sources")
+	mic, err := b.browserMicrophone(run)
 	if err != nil {
 		return false, err
-	}
-	var sources []pactlDevice
-	if err := json.Unmarshal(rawSources, &sources); err != nil {
-		return false, errors.New("voice bridge: invalid sources JSON")
-	}
-	// Prefer the remap source (a normal microphone visible to Chromium); fall back to the monitor.
-	monitor := b.inputSink + ".monitor"
-	captureSource := monitor
-	sourceIndex := -1
-	for _, s := range sources {
-		if s.Name == b.inputSink+"_mic" {
-			captureSource = s.Name
-			sourceIndex = s.Index
-			if s.Mute {
-				return false, errors.New("voice bridge: виртуальный микрофон " + captureSource + " заглушён")
-			}
-			break
-		}
-	}
-	if sourceIndex < 0 {
-		for _, s := range sources {
-			if s.Name == monitor {
-				if s.Mute {
-					return false, errors.New("voice bridge: виртуальный микрофон " + monitor + " заглушён")
-				}
-				sourceIndex = s.Index
-				break
-			}
-		}
-	}
-	if sourceIndex < 0 {
-		return false, errors.New("voice bridge: источник " + b.inputSink + "_mic или " + monitor + " не найден")
 	}
 	rawSinks, err := run("-f", "json", "list", "sinks")
 	if err != nil {
@@ -165,7 +209,7 @@ func (b *voiceBridge) prepareBrowserAudioWith(ctx context.Context, run func(args
 		}
 	}
 	if sinkIndex < 0 {
-		return false, errors.New("voice bridge: устройство вывода " + b.outputSink + " не найдено")
+		return false, errors.New("voice bridge: устройство вывода не найдено")
 	}
 	rawInputs, err := run("-f", "json", "list", "sink-inputs")
 	if err != nil {
@@ -177,8 +221,8 @@ func (b *voiceBridge) prepareBrowserAudioWith(ctx context.Context, run func(args
 	}
 	active := false
 	for _, c := range caps {
-		if c.Source != sourceIndex {
-			if _, err := run("move-source-output", strconv.Itoa(c.Index), captureSource); err != nil {
+		if c.Source != mic.Index {
+			if _, err := run("move-source-output", strconv.Itoa(c.Index), mic.Name); err != nil {
 				return false, err
 			}
 		}
@@ -238,23 +282,21 @@ func waitForBrowserAudioWith(ctx context.Context, timeout time.Duration, probe f
 // muteBrowserStreams silences only the dedicated browser's capture streams for
 // the duration of a synthetic route probe, so the tone is not sent to ChatGPT.
 // It returns the stream indexes it muted; they must be restored afterwards.
-func muteBrowserStreamsWith(run func(args ...string) ([]byte, error), pids map[int]bool) []int {
-	raw, err := run("-f", "json", "list", "source-outputs")
+func muteBrowserStreamsWith(run pactlCommand, pids map[int]bool) []int {
+	caps, err := browserCaptures(run, pids)
 	if err != nil {
 		return nil
 	}
-	var caps []pactlStream
-	if json.Unmarshal(raw, &caps) != nil {
-		return nil
-	}
-	var muted []int
-	for _, c := range filterBrowserStreams(caps, pids) {
+	muted := make([]int, 0, len(caps))
+	for _, c := range caps {
 		if c.Mute {
 			continue
 		}
-		if _, err := run("set-source-output-mute", strconv.Itoa(c.Index), "1"); err == nil {
-			muted = append(muted, c.Index)
+		if _, err := run("set-source-output-mute", strconv.Itoa(c.Index), "1"); err != nil {
+			unmuteBrowserStreamsWith(run, muted)
+			return nil
 		}
+		muted = append(muted, c.Index)
 	}
 	return muted
 }
@@ -276,15 +318,30 @@ func unmuteBrowserStreams(indexes []int) {
 // browserStatus reports best-effort bridge diagnostics for /v1/voice/bridge/status.
 func (b *voiceBridge) browserStatus(ctx context.Context) map[string]any {
 	profile := browserProfilePath()
-	out := map[string]any{"browser_profile": profile, "browser_running": len(chromiumPIDsWithProfile(profile)) > 0}
-	if b == nil || !b.enabled {
-		out["browser_capture"] = false
+	pids := chromiumPIDsWithProfile(profile)
+	out := map[string]any{"browser_profile": profile, "browser_running": len(pids) > 0, "browser_capture": false}
+	if b == nil || !b.enabled || ctx.Err() != nil {
 		return out
 	}
-	active, err := b.prepareBrowserAudio(ctx)
-	out["browser_capture"] = active
+	caps, err := browserCaptures(runPactl, pids)
 	if err != nil {
 		out["browser_error"] = safeBridgeError(err)
+		return out
+	}
+	if len(caps) == 0 {
+		return out
+	}
+	out["browser_running"] = true
+	mic, err := b.browserMicrophone(runPactl)
+	if err != nil {
+		out["browser_error"] = safeBridgeError(err)
+		return out
+	}
+	for _, c := range caps {
+		if !c.Corked && !c.Mute && c.Source == mic.Index {
+			out["browser_capture"] = true
+			break
+		}
 	}
 	return out
 }

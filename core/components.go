@@ -172,11 +172,11 @@ type componentStore struct{ path string }
 
 func (st *componentStore) load() (componentsSettings, error) {
 	cfg := defaultComponents()
-	raw, err := os.ReadFile(st.path)
+	raw, err := readLocalState(st.path, 8192, 0)
 	if os.IsNotExist(err) {
 		return cfg, nil
 	}
-	if err != nil || len(raw) > 8192 {
+	if err != nil {
 		return cfg, errors.New("components storage unavailable")
 	}
 	d := json.NewDecoder(bytes.NewReader(raw))
@@ -200,14 +200,21 @@ func (st *componentStore) save(cfg componentsSettings) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(st.path), 0o700); err != nil {
+	return savePrivateConfig(st.path, append(b, '\n'))
+}
+
+// Unique 0600 files avoid collisions between simultaneous UI writes.
+func savePrivateConfig(path string, data []byte) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
-	tmp := st.path + ".tmp"
-	if err := os.WriteFile(tmp, append(b, '\n'), 0o600); err != nil {
+	tmp, err := haWriteTemp(dir, ".settings-", data)
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, st.path)
+	defer os.Remove(tmp)
+	return os.Rename(tmp, path)
 }
 
 func validComponentKey(key string) bool {
@@ -224,14 +231,7 @@ func writeComponentSecret(path, key string) error {
 	if !validComponentKey(key) {
 		return errors.New("invalid key")
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, []byte(key+"\n"), 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return savePrivateConfig(path, []byte(key+"\n"))
 }
 
 type componentSecrets struct{ esphomeKey, sendspinPSK string }
@@ -251,6 +251,7 @@ func (cs componentSecrets) status() map[string]bool {
 func (s *core) registerComponents(mux *http.ServeMux) {
 	store := &componentStore{path: filepath.Join(dataDir, "components.json")}
 	sec := componentSecrets{esphomeKey: filepath.Join(dataDir, "secrets", "esphome-api-key"), sendspinPSK: filepath.Join(dataDir, "secrets", "sendspin-psk")}
+	mux.HandleFunc("GET /v1/components/wake/status", s.protected(wakeStatus))
 	mux.HandleFunc("GET /v1/components", s.protected(func(w http.ResponseWriter, r *http.Request) {
 		cfg, err := store.load()
 		if err != nil {

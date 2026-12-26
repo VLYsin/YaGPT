@@ -93,6 +93,18 @@ func (r *jobRunner) save() error {
 	defer d.Close()
 	return d.Sync()
 }
+
+// An announcement may override its own volume without changing later replies.
+func sayVolume(stateDir string, override *int) (int, error) {
+	if override == nil {
+		return categoryVolume(stateDir, "speech"), nil
+	}
+	if *override < 0 || *override > 100 {
+		return 0, errors.New("invalid announcement volume")
+	}
+	return *override, nil
+}
+
 func (r *jobRunner) perform(ctx context.Context, j stationJob) (string, error) {
 	switch j.Operation {
 	case "status", "volume_get", "volume_set", "volume_up", "volume_down":
@@ -177,6 +189,10 @@ func (r *jobRunner) perform(ctx context.Context, j stationJob) (string, error) {
 		if n := utf8.RuneCountInString(j.Text); n < 1 || n > 300 || strings.TrimSpace(j.Text) == "" || strings.IndexFunc(j.Text, unicode.IsControl) >= 0 {
 			return "", errors.New("invalid phrase")
 		}
+		volume, e := sayVolume(r.c.cfg.StateDir, j.Value)
+		if e != nil {
+			return "", e
+		}
 		// Voice replies may interrupt our own music, but never Quasar/Alice.
 		r.p.preempt(ctx, focusPriorityVoice)
 		if !audioIdle() {
@@ -194,7 +210,7 @@ func (r *jobRunner) perform(ctx context.Context, j stationJob) (string, error) {
 		if !audioIdle() {
 			return "", errPlayerBusy
 		}
-		if e = playSpeechAtVolume(ctx, wave, categoryVolume(r.c.cfg.StateDir, "speech")); e != nil {
+		if e = playSpeechAtVolume(ctx, wave, volume); e != nil {
 			return "", e
 		}
 		return "Фраза произнесена.", nil

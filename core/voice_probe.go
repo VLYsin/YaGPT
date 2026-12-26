@@ -17,7 +17,11 @@ import (
 // virtual microphone. It never asks ChatGPT a question and changes no devices.
 func (s *core) voiceBridgeProbe(w http.ResponseWriter, r *http.Request) {
 	s.work(w, r, func(ctx context.Context) {
-		b, _ := activeVoiceEngine(s.voice).(*voiceBridge)
+		engine, ok := s.bridgeDiagnosticEngine(w, r)
+		if !ok {
+			return
+		}
+		b, _ := engine.(*voiceBridge)
 		if b == nil || !b.enabled {
 			respond(w, 200, map[string]any{"ok": false, "enabled": false, "error": "voice_bridge_disabled"})
 			return
@@ -104,6 +108,9 @@ func (b *voiceBridge) probeRoute(ctx context.Context) (routeProbe, error) {
 	}
 	// Keep the synthetic tone away from an active ChatGPT call; restore afterwards.
 	muted := b.muteBrowserStreams()
+	if muted == nil {
+		return routeProbe{}, errors.New("voice bridge: не удалось изолировать тестовый сигнал")
+	}
 	defer unmuteBrowserStreams(muted)
 	capCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()

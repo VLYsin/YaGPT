@@ -1,7 +1,7 @@
 services:
   core:
     build: .
-    image: ya-chatgpt-core:0.22.0
+    image: ya-chatgpt-core:0.23.0
     container_name: ya-chatgpt-core
     ports:
       - "127.0.0.1:18780:8080"
@@ -23,9 +23,13 @@ services:
       GOMAXPROCS: "1"
       YAGPT_CONTAINER_CALLBACK: "1"
       YAGPT_VOICE_BRIDGE: "1"
+      # Host-side profile path for matching Pulse stream labels, not a mount.
+      YAGPT_VOICE_PROFILE: "${YAGPT_VOICE_PROFILE:-${HOME}/.local/state/yagpt/chatgpt-voice-profile}"
       YAGPT_VOICE_ENGINE: "${YAGPT_VOICE_ENGINE:-}"
       YAGPT_TTS_ENGINE: "${YAGPT_TTS_ENGINE:-}"
-      YAGPT_WAKE_ASR_URL: "http://172.17.0.1:18782/recognize"
+      YAGPT_LOG_LEVEL: "${YAGPT_LOG_LEVEL:-info}"
+      YAGPT_WAKE_ASR_URL: "${YAGPT_WAKE_ASR_URL:-http://172.17.0.1:18782/recognize}"
+      YAGPT_WAKE_TFLITE_URL: "${YAGPT_WAKE_TFLITE_URL:-http://172.17.0.1:18783/recognize}"
       PULSE_SERVER: "unix:/run/pulse/native"
       PULSE_COOKIE: "/run/pulse-cookie"
     pids_limit: 32

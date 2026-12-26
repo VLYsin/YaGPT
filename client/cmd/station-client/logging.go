@@ -52,15 +52,15 @@ func setLogLevel(s string) bool {
 	return false
 }
 
-func initLogLevelFromConfig(cfgLevel string) {
-	if v := strings.TrimSpace(os.Getenv("YAGPT_LOG_LEVEL")); v != "" {
-		if setLogLevel(v) {
-			return
-		}
+func initLogLevelFromConfig(cfgLevel string) { applyLogLevel(cfgLevel, "") }
+
+// Only an authenticated heartbeat may override the local default, never the
+// operator's environment. An empty override restores the startup configuration.
+func applyLogLevel(local, remote string) {
+	if setLogLevel(os.Getenv("YAGPT_LOG_LEVEL")) || setLogLevel(remote) || setLogLevel(local) {
+		return
 	}
-	if strings.TrimSpace(cfgLevel) != "" {
-		setLogLevel(cfgLevel)
-	}
+	currentLogLevel.Store(int32(levelInfo))
 }
 
 func logAt(l logLevel, format string, args ...any) {

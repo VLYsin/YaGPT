@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "YaGPT Core",
-    "version": "0.12.1",
+    "version": "0.23.0",
     "description": "Локальный сервер голосового ассистента. Управление доступно на локальном административном порту. Станция использует отдельный TLS listener и собственные учётные данные. Для дополнительных станций предусмотрены только heartbeat, телеметрия и ограниченные задания, не общий доступ к пользовательским данным."
   },
   "servers": [
@@ -30,9 +30,150 @@
         "type": "apiKey",
         "name": "X-Device-ID",
         "in": "header"
+      },
+      "haAnnouncementBearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Только для входящих объявлений из Home Assistant. Отдельный state/secrets/ha-announce-token; не административный ключ и не токен устройства."
       }
     },
     "schemas": {
+      "GeminiStatus": {
+        "type": "object",
+        "required": [
+          "configured",
+          "ready",
+          "active",
+          "model",
+          "text_model",
+          "voice",
+          "local_speech",
+          "key_file",
+          "instructions"
+        ],
+        "properties": {
+          "configured": {
+            "type": "boolean",
+            "description": "Core может прочитать файл ключа."
+          },
+          "ready": {
+            "type": "boolean",
+            "description": "Локально заданы ключ, адрес и модель; доступ к API не проверялся."
+          },
+          "active": {
+            "type": "string",
+            "enum": [
+              "gemini_live",
+              "realtime_api",
+              "chatgpt_voice_app",
+              "unavailable"
+            ]
+          },
+          "model": {
+            "type": "string",
+            "description": "Действующая модель Gemini Live."
+          },
+          "text_model": {
+            "type": "string",
+            "description": "Действующая текстовая модель Gemini."
+          },
+          "voice": {
+            "type": "string"
+          },
+          "local_speech": {
+            "type": "boolean"
+          },
+          "key_file": {
+            "type": "string",
+            "description": "Стандартное расположение файла, не содержимое ключа."
+          },
+          "instructions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "VoiceConnectionCheck": {
+        "type": "object",
+        "required": [
+          "gemini",
+          "chatgpt_voice",
+          "checked_at"
+        ],
+        "properties": {
+          "gemini": {
+            "type": "object",
+            "required": [
+              "model",
+              "voice",
+              "status",
+              "message"
+            ],
+            "properties": {
+              "model": {
+                "type": "string"
+              },
+              "voice": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "not_configured",
+                  "unavailable",
+                  "auth_failed",
+                  "rate_limited",
+                  "quota_exceeded",
+                  "timeout",
+                  "error",
+                  "ok"
+                ]
+              },
+              "message": {
+                "type": "string"
+              }
+            }
+          },
+          "chatgpt_voice": {
+            "type": "object",
+            "required": [
+              "enabled",
+              "input_sink",
+              "output_sink",
+              "status",
+              "message"
+            ],
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "input_sink": {
+                "type": "string"
+              },
+              "output_sink": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "not_configured",
+                  "not_ready",
+                  "bridge_ready"
+                ]
+              },
+              "message": {
+                "type": "string"
+              }
+            }
+          },
+          "checked_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "Error": {
         "type": "object",
         "properties": {
@@ -117,13 +258,16 @@
         "properties": {
           "text": {
             "type": "string",
-            "maxLength": 550,
-            "example": "Привет, Владимир! Я работаю локально."
+            "minLength": 1,
+            "maxLength": 600,
+            "description": "После удаления пробелов по краям; без управляющих символов.",
+            "example": "Таймер на кухне завершён."
           }
         },
         "required": [
           "text"
-        ]
+        ],
+        "additionalProperties": false
       },
       "AlarmRequest": {
         "type": "object",
@@ -248,11 +392,24 @@
           },
           "voice_available": {
             "type": "boolean",
-            "description": "Audio bridge ready: enabled, virtual sinks exist and PulseAudio is reachable. False leaves non-voice functions online."
+            "description": "Local readiness of the selected voice backend, not a live quota or dialogue check."
           },
           "voice": {
             "type": "string",
-            "description": "Voice mode: chatgpt_voice_app (official browser session through audio bridge)"
+            "description": "Configured dialogue voice mode, independent of announcement TTS."
+          },
+          "tts": {
+            "type": "object",
+            "description": "Read-only local check. Neither sends audio nor verifies provider quota.",
+            "properties": {
+              "engine": {
+                "type": "string",
+                "enum": ["off", "gemini_live", "realtime_api"]
+              },
+              "configured": {
+                "type": "boolean"
+              }
+            }
           }
         },
         "required": []
@@ -766,11 +923,18 @@
               "radio_play",
               "listen",
               "listen_cancel",
-              "dialog"
+              "dialog",
+              "soundcloud_play",
+              "youtube_play",
+              "alarm_tone_set",
+              "alarm_stop",
+              "alarm_snooze",
+              "alarm_resume"
             ]
           },
           "value": {
-            "type": "integer"
+            "type": "integer",
+            "description": "volume_set: 0–100; volume_up/down: шаг 5–20; say: разовая громкость 0–100 на клиенте 0.9.0+, без изменения настроек."
           },
           "text": {
             "type": "string",
@@ -787,6 +951,30 @@
             "description": "listen, listen_cancel and dialog: at most 10 seconds."
           },
           "radio_id": {
+            "type": "string"
+          },
+          "volume_target": {
+            "type": "string",
+            "enum": [
+              "music",
+              "alarm",
+              "timer",
+              "speech"
+            ]
+          },
+          "tone": {
+            "type": "string",
+            "enum": [
+              "soft",
+              "gentle",
+              "classic",
+              "bright"
+            ]
+          },
+          "soundcloud_id": {
+            "type": "string"
+          },
+          "youtube_id": {
             "type": "string"
           }
         },
@@ -813,11 +1001,18 @@
               "radio_play",
               "listen",
               "listen_cancel",
-              "dialog"
+              "dialog",
+              "soundcloud_play",
+              "youtube_play",
+              "alarm_tone_set",
+              "alarm_stop",
+              "alarm_snooze",
+              "alarm_resume"
             ]
           },
           "value": {
-            "type": "integer"
+            "type": "integer",
+            "description": "volume_set: 0–100; volume_up/down: шаг 5–20; say: разовая громкость 0–100 на клиенте 0.9.0+, без изменения настроек."
           },
           "text": {
             "type": "string",
@@ -860,6 +1055,30 @@
             "type": "string",
             "format": "date-time",
             "readOnly": true
+          },
+          "volume_target": {
+            "type": "string",
+            "enum": [
+              "music",
+              "alarm",
+              "timer",
+              "speech"
+            ]
+          },
+          "tone": {
+            "type": "string",
+            "enum": [
+              "soft",
+              "gentle",
+              "classic",
+              "bright"
+            ]
+          },
+          "soundcloud_id": {
+            "type": "string"
+          },
+          "youtube_id": {
+            "type": "string"
           }
         }
       },
@@ -1582,6 +1801,81 @@
             "type": "string",
             "pattern": "^[0-9a-f]{64}$",
             "description": "SHA-256 of the current staged lighting profile; both lighting fields are sent together."
+          },
+          "wake_listener": {
+            "type": "string",
+            "description": "Только после получения wake_diagnostics=true в heartbeat.",
+            "enum": [
+              "server",
+              "local_go",
+              "disabled",
+              "native_owner",
+              "mic_unavailable",
+              "audio_busy",
+              "model_error",
+              "capture_error",
+              "listening",
+              "processing"
+            ]
+          },
+          "wake_event": {
+            "type": "string",
+            "description": "Последнее событие за 5 минут, без аудио или расшифровок.",
+            "enum": [
+              "no_question",
+              "filtered",
+              "recognizer_failed",
+              "command",
+              "played",
+              "turn_failed"
+            ]
+          },
+          "wake_last_mode": {
+            "type": "string",
+            "enum": [
+              "listen",
+              "dialog"
+            ]
+          },
+          "wake_last_result": {
+            "type": "string",
+            "enum": [
+              "accepted",
+              "display_unavailable",
+              "muted",
+              "busy",
+              "no_speech",
+              "packet_dropout",
+              "cancelled",
+              "dispatch_ok",
+              "dispatch_error",
+              "audio_unavailable"
+            ]
+          },
+          "wake_last_elapsed_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 300000
+          },
+          "process_cpu_ticks": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "load1_milli": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "heartbeat_rtt_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "clock_offset_ms": {
+            "type": "integer"
+          },
+          "volume_pct": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
           }
         },
         "required": [
@@ -1629,6 +1923,20 @@
               "bright"
             ],
             "description": "Local alarm/timer melody; no mixer volume changes."
+          },
+          "log_level": {
+            "type": "string",
+            "description": "Пустая строка сбрасывает серверное переопределение уровня клиента.",
+            "enum": [
+              "",
+              "debug",
+              "info",
+              "warn",
+              "error"
+            ]
+          },
+          "wake_diagnostics": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -1729,6 +2037,246 @@
               "conversation",
               "manual"
             ]
+          }
+        }
+      },
+      "LoggingSettings": {
+        "type": "object",
+        "properties": {
+          "level": {
+            "type": "string",
+            "enum": [
+              "debug",
+              "info",
+              "warn",
+              "error"
+            ]
+          },
+          "station_level": {
+            "type": "string",
+            "description": "Пустая строка сбрасывает серверное переопределение уровня клиента.",
+            "enum": [
+              "",
+              "debug",
+              "info",
+              "warn",
+              "error"
+            ]
+          },
+          "levels": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "debug",
+                "info",
+                "warn",
+                "error"
+              ]
+            }
+          },
+          "file": {
+            "type": "string"
+          },
+          "env": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "level",
+          "station_level"
+        ]
+      },
+      "ComponentSettings": {
+        "type": "object",
+        "properties": {
+          "airplay": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "name": {
+                "type": "string"
+              },
+              "interface": {
+                "type": "string"
+              },
+              "listen_address": {
+                "type": "string"
+              },
+              "device": {
+                "type": "string"
+              },
+              "output_delay_ms": {
+                "type": "integer"
+              },
+              "initial_volume_db": {
+                "type": "number"
+              }
+            }
+          },
+          "bt_proxy": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "aliases": {
+                "type": "string"
+              }
+            }
+          },
+          "esphome": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "name": {
+                "type": "string"
+              },
+              "mac_address": {
+                "type": "string"
+              },
+              "port": {
+                "type": "integer"
+              },
+              "model": {
+                "type": "string"
+              },
+              "suggested_area": {
+                "type": "string"
+              }
+            }
+          },
+          "sendspin": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "server_addr": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "output": {
+                "type": "string"
+              }
+            }
+          },
+          "wake": {
+            "type": "object",
+            "properties": {
+              "engine": {
+                "type": "string",
+                "enum": [
+                  "server_vosk",
+                  "local_tflite"
+                ]
+              },
+              "wake_word": {
+                "type": "string",
+                "description": "Справочное поле; не переобучает модель."
+              },
+              "model_path": {
+                "type": "string",
+                "description": "Справочное поле, путь задаётся при запуске сервиса."
+              },
+              "threshold": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1,
+                "default": 0.5,
+                "description": "Минимум для Gemini/GPT на серверном TFLite. 0 возвращает значение по умолчанию."
+              }
+            }
+          }
+        }
+      },
+      "ComponentStatus": {
+        "type": "object",
+        "properties": {
+          "settings": {
+            "$ref": "#/components/schemas/ComponentSettings"
+          },
+          "secrets": {
+            "type": "object",
+            "properties": {
+              "esphome_api_key_configured": {
+                "type": "boolean"
+              },
+              "sendspin_psk_configured": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      }
+    },
+    "responses": {
+      "CoreError400": {
+        "description": "Invalid announce payload",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "CoreError401": {
+        "description": "Bearer token required",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "CoreError503": {
+        "description": "Jarvis TTS disabled or station unavailable",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "CoreError429": {
+        "description": "Retry later",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "CoreError500": {
+        "description": "Storage error",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "CoreError502": {
+        "description": "Upstream failure",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
           }
         }
       }
@@ -1910,7 +2458,7 @@
     },
     "/v1/stt": {
       "post": {
-        "summary": "Отключено: локальное распознавание удалено",
+        "summary": "Устаревший маршрут расшифровки речи (отключён)",
         "tags": [
           "Voice"
         ],
@@ -1947,7 +2495,8 @@
             }
           }
         },
-        "description": "Возвращает 410 voice_disabled. Голос идёт только через официальный ChatGPT Voice."
+        "description": "Возвращает 410 voice_disabled независимо от голосового движка. Для голосового ответа используйте /v1/voice или /device/v1/turn. Распознавание слов активации настраивается отдельно.",
+        "deprecated": true
       }
     },
     "/v1/tts": {
@@ -2000,7 +2549,7 @@
             }
           },
           "502": {
-            "description": "Synthesis failed",
+            "description": "Upstream failure",
             "content": {
               "application/json": {
                 "schema": {
@@ -2018,15 +2567,39 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Retry later",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "Synthesis cancelled"
           }
         }
       }
     },
     "/v1/voice": {
       "post": {
-        "summary": "Голосовой мост ChatGPT Voice (WAV → официальный Voice → WAV)",
+        "summary": "Один WAV-запрос основному голосовому движку (по умолчанию без команд)",
         "tags": [
           "Voice"
+        ],
+        "parameters": [
+          {
+            "name": "execute",
+            "in": "query",
+            "description": "Только true разрешает вызовы инструментов Core. В режиме проверки аудио всё равно поступает голосовому провайдеру.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          }
         ],
         "responses": {
           "200": {
@@ -2122,7 +2695,7 @@
             }
           }
         },
-        "description": "Только официальная голосовая сессия ChatGPT в браузере через виртуальный аудиомост. Локальные Whisper и Piper удалены."
+        "description": "WAV отправляется основному движку: Gemini Live, OpenAI Realtime API или браузерному ChatGPT Voice. По умолчанию выполнение команд Core запрещено."
       }
     },
     "/v1/alarms": {
@@ -2415,7 +2988,8 @@
           "502": {
             "description": "Catalog unavailable"
           }
-        }
+        },
+        "description": "При provider=gemini запрашивает у Google каталог текстовых моделей с поддержкой generateContent."
       }
     },
     "/v1/time": {
@@ -3747,6 +4321,10 @@
                     "capabilities": {
                       "type": "object"
                     },
+                    "say_volume_supported": {
+                      "type": "boolean",
+                      "description": "Поддержка разовой громкости say по версии клиента. Поле отсутствует до первой телеметрии."
+                    },
                     "turns_started": {
                       "type": "integer"
                     },
@@ -3943,7 +4521,7 @@
             }
           },
           "409": {
-            "description": "No device",
+            "description": "No device, unsupported say volume, or microphone not ready / already pending",
             "content": {
               "application/json": {
                 "schema": {
@@ -3972,7 +4550,8 @@
               }
             }
           }
-        }
+        },
+        "description": "For listen and dialog, an explicit mic_muted=true overrides readiness. listen_cancel remains available with a ready job channel. All three require an online device and fresh telemetry (at most 12 s)."
       }
     },
     "/v1/device/jobs/{id}": {
@@ -7797,58 +8376,18 @@
           "Device"
         ],
         "responses": {
-          "200": {
-            "description": "Success",
+          "410": {
+            "description": "Local speech processing removed",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Speech"
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
           },
           "401": {
             "description": "Device bearer and matching X-Device-ID required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Busy",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Voice engine unavailable",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "No speech",
             "content": {
               "application/json": {
                 "schema": {
@@ -7890,12 +8429,14 @@
         ],
         "x-station-scopes": [
           "primary"
-        ]
+        ],
+        "deprecated": true,
+        "description": "Отдельная расшифровка отключена (voice_disabled). Для голосового ответа используйте /device/v1/turn."
       }
     },
     "/device/v1/tts": {
       "post": {
-        "summary": "Проксируется в отключённый локальный TTS (410)",
+        "summary": "Синтез речи Jarvis для основной станции",
         "tags": [
           "Device"
         ],
@@ -7932,7 +8473,7 @@
             }
           },
           "429": {
-            "description": "Busy",
+            "description": "Retry later",
             "content": {
               "application/json": {
                 "schema": {
@@ -7942,7 +8483,7 @@
             }
           },
           "503": {
-            "description": "Voice engine unavailable",
+            "description": "Jarvis TTS is not enabled or configured",
             "content": {
               "application/json": {
                 "schema": {
@@ -7950,6 +8491,19 @@
                 }
               }
             }
+          },
+          "502": {
+            "description": "Upstream failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "Synthesis cancelled"
           }
         },
         "requestBody": {
@@ -7983,14 +8537,26 @@
         ],
         "x-station-scopes": [
           "primary"
-        ]
+        ],
+        "description": "Возвращает audio/wav. Требуется явно включённый и настроенный YAGPT_TTS_ENGINE. Это не голосовой диалог и не создание объявления в очереди."
       }
     },
     "/device/v1/voice": {
       "post": {
-        "summary": "Voice conversation using the configured provider and model",
+        "summary": "Один WAV-запрос основному голосовому движку (по умолчанию без команд)",
         "tags": [
           "Device"
+        ],
+        "parameters": [
+          {
+            "name": "execute",
+            "in": "query",
+            "description": "Только true разрешает вызовы инструментов Core. В режиме проверки аудио всё равно поступает голосовому провайдеру.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          }
         ],
         "responses": {
           "200": {
@@ -10073,7 +10639,7 @@
     "/v1/voice/gemini/status": {
       "get": {
         "summary": "Состояние Gemini Live",
-        "description": "Готовность и активный движок; ключ не возвращается.",
+        "description": "Локальные настройки, действующие модели и основной голосовой движок. Не подключается к Google и не возвращает ключ.",
         "tags": [
           "Voice"
         ],
@@ -10083,7 +10649,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "$ref": "#/components/schemas/GeminiStatus"
                 }
               }
             }
@@ -10104,7 +10670,7 @@
     "/v1/voice/gemini/key": {
       "put": {
         "summary": "Сохранить API-ключ Gemini",
-        "description": "Ключ из Google AI Studio хранится на сервере в state/secrets/gemini-api-key (0600).",
+        "description": "Сохраняет ключ Google AI Studio на сервере (0600, по умолчанию state/secrets/gemini-api-key). Не проверяет его у провайдера.",
         "tags": [
           "Voice"
         ],
@@ -10114,7 +10680,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "$ref": "#/components/schemas/GeminiStatus"
                 }
               }
             }
@@ -10148,7 +10714,8 @@
                 "type": "object",
                 "properties": {
                   "api_key": {
-                    "type": "string"
+                    "type": "string",
+                    "writeOnly": true
                   }
                 },
                 "required": [
@@ -10161,7 +10728,7 @@
       },
       "delete": {
         "summary": "Удалить API-ключ Gemini",
-        "description": "Удаляет сохранённый ключ; следующий голосовой запрос выберет другой движок.",
+        "description": "Удаляет локальный ключ. В режиме auto другой движок выбирается при следующем запросе; явный Gemini не переключается.",
         "tags": [
           "Voice"
         ],
@@ -10171,7 +10738,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "$ref": "#/components/schemas/GeminiStatus"
                 }
               }
             }
@@ -10185,6 +10752,9 @@
                 }
               }
             }
+          },
+          "500": {
+            "$ref": "#/components/responses/CoreError500"
           }
         }
       }
@@ -10192,9 +10762,22 @@
     "/v1/voice/bridge/status": {
       "get": {
         "summary": "Состояние голосового моста",
-        "description": "Готовность моста, имена виртуальных устройств и диагностика выделенного браузера; секреты не возвращаются.",
+        "description": "Готовность устройств и диагностика без смены маршрута и снятия mute. Для браузера browser_capture показывает активный незаглушённый захват с виртуального микрофона; ready не доказывает наличие сессии ChatGPT.",
         "tags": [
           "Voice"
+        ],
+        "parameters": [
+          {
+            "name": "engine",
+            "in": "query",
+            "description": "Укажите gpt для проверки отдельного браузерного моста даже при основном Gemini Live или Realtime API. Без параметра проверяется основной движок.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "gpt"
+              ]
+            }
+          }
         ],
         "responses": {
           "200": {
@@ -10206,6 +10789,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Неизвестный движок"
           },
           "401": {
             "description": "Bearer token required",
@@ -10227,6 +10813,19 @@
         "tags": [
           "Voice"
         ],
+        "parameters": [
+          {
+            "name": "engine",
+            "in": "query",
+            "description": "Укажите gpt для проверки отдельного браузерного моста даже при основном Gemini Live или Realtime API. Без параметра проверяется основной движок.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "gpt"
+              ]
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success",
@@ -10237,6 +10836,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Неизвестный движок"
           },
           "401": {
             "description": "Bearer token required",
@@ -10347,7 +10949,7 @@
     "/v1/announce": {
       "post": {
         "summary": "Объявление на станции (Jarvis)",
-        "description": "Ставит в очередь задания volume_set (необязательно) и say; станция озвучивает текст через /device/v1/tts. Требует включённый Jarvis TTS.",
+        "description": "Одно задание say. Разовая громкость требует клиента 0.9.0+ и не меняет настройки речи. Нужен настроенный Jarvis TTS. queued не гарантирует воспроизведение.",
         "tags": [
           "Voice"
         ],
@@ -10359,7 +10961,9 @@
                 "type": "object",
                 "properties": {
                   "text": {
-                    "type": "string"
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
                   },
                   "volume": {
                     "type": "integer",
@@ -10376,11 +10980,25 @@
         },
         "responses": {
           "200": {
-            "description": "Queued",
+            "description": "Success",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "queued"
+                      ]
+                    },
+                    "tts": {
+                      "type": "boolean"
+                    }
+                  }
                 }
               }
             }
@@ -10397,6 +11015,16 @@
           },
           "401": {
             "description": "Bearer token required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "say_volume_unsupported: known station client does not support a volume override",
             "content": {
               "application/json": {
                 "schema": {
@@ -10431,7 +11059,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "$ref": "#/components/schemas/LoggingSettings"
                 }
               }
             }
@@ -10450,7 +11078,7 @@
       },
       "put": {
         "summary": "Изменить уровень логирования",
-        "description": "Применяется сразу; debug добавляет подробные логи wake, turn, Gemini/Realtime.",
+        "description": "Core применяет уровень сразу и сохраняет его. Клиент получает station_level в heartbeat; если поле опущено, прежнее значение сохраняется.",
         "tags": [
           "System"
         ],
@@ -10469,6 +11097,17 @@
                       "warn",
                       "error"
                     ]
+                  },
+                  "station_level": {
+                    "type": "string",
+                    "description": "Пустая строка сбрасывает серверное переопределение уровня клиента.",
+                    "enum": [
+                      "",
+                      "debug",
+                      "info",
+                      "warn",
+                      "error"
+                    ]
                   }
                 },
                 "required": [
@@ -10480,11 +11119,11 @@
         },
         "responses": {
           "200": {
-            "description": "Saved",
+            "description": "Success",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "$ref": "#/components/schemas/LoggingSettings"
                 }
               }
             }
@@ -10508,8 +11147,710 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "Storage error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
+      }
+    },
+    "/v1/ha/announce": {
+      "post": {
+        "summary": "Объявление из Home Assistant",
+        "description": "Одно задание say. Разовая громкость требует клиента 0.9.0+ и не меняет настройки речи. Нужен настроенный Jarvis TTS. queued не гарантирует воспроизведение.",
+        "tags": [
+          "Home Assistant"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  },
+                  "volume": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  }
+                },
+                "required": [
+                  "text"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "queued"
+                      ]
+                    },
+                    "tts": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/CoreError400"
+          },
+          "401": {
+            "$ref": "#/components/responses/CoreError401"
+          },
+          "409": {
+            "description": "say_volume_unsupported: known station client does not support a volume override",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/CoreError503"
+          },
+          "429": {
+            "$ref": "#/components/responses/CoreError429"
+          }
+        },
+        "security": [
+          {
+            "haAnnouncementBearer": []
+          }
+        ]
+      }
+    },
+    "/v1/components": {
+      "get": {
+        "summary": "Настройки компонентов",
+        "tags": [
+          "Device"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComponentStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/CoreError401"
+          },
+          "500": {
+            "$ref": "#/components/responses/CoreError500"
+          }
+        }
+      },
+      "put": {
+        "summary": "Сохранить профиль компонентов",
+        "tags": [
+          "Device"
+        ],
+        "description": "Заменяет весь профиль. Сам по себе не запускает процессы на станции.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ComponentSettings"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComponentStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/CoreError401"
+          },
+          "400": {
+            "$ref": "#/components/responses/CoreError400"
+          },
+          "500": {
+            "$ref": "#/components/responses/CoreError500"
+          }
+        }
+      }
+    },
+    "/v1/components/wake/status": {
+      "get": {
+        "summary": "Проверить сохранённый серверный движок",
+        "tags": [
+          "Device"
+        ],
+        "description": "Обращение к healthz без аудио. Не проверяет микрофон, локальный Go-детектор или точность.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ready": {
+                      "type": "boolean"
+                    },
+                    "mode": {
+                      "type": "string",
+                      "enum": [
+                        "vosk",
+                        "station",
+                        "micro"
+                      ]
+                    },
+                    "model": {
+                      "type": "string"
+                    },
+                    "thresholds": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "number"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/CoreError401"
+          },
+          "502": {
+            "$ref": "#/components/responses/CoreError502"
+          },
+          "503": {
+            "$ref": "#/components/responses/CoreError503"
+          }
+        }
+      }
+    },
+    "/v1/components/esphome/key": {
+      "put": {
+        "summary": "Сохранить ключ ESPHome API (32 байта в Base64)",
+        "tags": [
+          "Device"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "api_key": {
+                    "type": "string",
+                    "format": "password",
+                    "writeOnly": true
+                  }
+                },
+                "required": [
+                  "api_key"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/CoreError401"
+          },
+          "400": {
+            "$ref": "#/components/responses/CoreError400"
+          },
+          "500": {
+            "$ref": "#/components/responses/CoreError500"
+          }
+        }
+      },
+      "delete": {
+        "summary": "Удалить ключ ESPHome API (32 байта в Base64)",
+        "tags": [
+          "Device"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/CoreError401"
+          },
+          "500": {
+            "$ref": "#/components/responses/CoreError500"
+          }
+        }
+      }
+    },
+    "/v1/components/sendspin/psk": {
+      "put": {
+        "summary": "Сохранить ключ Sendspin PSK (32 байта в Base64)",
+        "tags": [
+          "Device"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "psk": {
+                    "type": "string",
+                    "format": "password",
+                    "writeOnly": true
+                  }
+                },
+                "required": [
+                  "psk"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/CoreError401"
+          },
+          "400": {
+            "$ref": "#/components/responses/CoreError400"
+          },
+          "500": {
+            "$ref": "#/components/responses/CoreError500"
+          }
+        }
+      },
+      "delete": {
+        "summary": "Удалить ключ Sendspin PSK (32 байта в Base64)",
+        "tags": [
+          "Device"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/CoreError401"
+          },
+          "500": {
+            "$ref": "#/components/responses/CoreError500"
+          }
+        }
+      }
+    },
+    "/v1/weather/meteosource/key": {
+      "put": {
+        "summary": "Сохранить ключ Meteosource API",
+        "tags": [
+          "Weather"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "api_key": {
+                    "type": "string",
+                    "format": "password",
+                    "writeOnly": true
+                  }
+                },
+                "required": [
+                  "api_key"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/CoreError401"
+          },
+          "400": {
+            "$ref": "#/components/responses/CoreError400"
+          },
+          "500": {
+            "$ref": "#/components/responses/CoreError500"
+          }
+        }
+      },
+      "delete": {
+        "summary": "Удалить ключ Meteosource API",
+        "tags": [
+          "Weather"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/CoreError401"
+          },
+          "500": {
+            "$ref": "#/components/responses/CoreError500"
+          }
+        }
+      }
+    },
+    "/v1/weather/provider": {
+      "get": {
+        "summary": "Провайдер погоды и готовность Meteosource",
+        "tags": [
+          "Weather"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/CoreError401"
+          }
+        }
+      }
+    },
+    "/v1/voice/quota": {
+      "get": {
+        "summary": "Проверить доступность голосовых провайдеров",
+        "description": "Ручная проверка: с настроенным ключом открывает Gemini Live без аудио, инструментов и инструкций пользователя. Проверка моста GPT локальная. HTTP 200 описывает результаты проверок, а не доступность обоих сервисов. Остаток квоты не измеряется. HEAD не открывает сеанс.",
+        "tags": [
+          "Voice"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceConnectionCheck"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/CoreError401"
+          }
+        }
+      }
+    },
+    "/v1/voice/models": {
+      "get": {
+        "summary": "Выбор моделей Gemini Live и Gemini Text",
+        "tags": [
+          "Voice"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "live_model",
+                    "text_model",
+                    "live_models",
+                    "text_models"
+                  ],
+                  "properties": {
+                    "live_model": {
+                      "type": "string"
+                    },
+                    "text_model": {
+                      "type": "string"
+                    },
+                    "live_models": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "text_models": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/CoreError401"
+          }
+        },
+        "description": "При наличии ключа запрашивает текстовый каталог Google. Для локального чтения используйте GET /v1/voice/gemini/status. HEAD не обращается к провайдеру."
+      },
+      "put": {
+        "summary": "Сохранить модели Gemini",
+        "tags": [
+          "Voice"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "live_model": {
+                    "type": "string"
+                  },
+                  "text_model": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "live_model",
+                    "text_model"
+                  ],
+                  "properties": {
+                    "live_model": {
+                      "type": "string"
+                    },
+                    "text_model": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/CoreError401"
+          },
+          "400": {
+            "$ref": "#/components/responses/CoreError400"
+          },
+          "500": {
+            "$ref": "#/components/responses/CoreError500"
+          }
+        },
+        "description": "Непустые имена сохраняются без запроса к Google. Возвращаются действующие значения с учётом переменных окружения Core."
+      }
+    },
+    "/v1/soundcloud/status": {
+      "get": {
+        "summary": "Готовность SoundCloud",
+        "tags": [
+          "Music"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/CoreError401"
+          }
+        }
+      }
+    },
+    "/v1/soundcloud/search": {
+      "post": {
+        "summary": "Поиск SoundCloud",
+        "tags": [
+          "Music"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "query": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "query"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/CoreError401"
+          },
+          "400": {
+            "$ref": "#/components/responses/CoreError400"
+          },
+          "502": {
+            "$ref": "#/components/responses/CoreError502"
+          },
+          "503": {
+            "$ref": "#/components/responses/CoreError503"
+          }
+        }
+      }
+    },
+    "/v1/soundcloud/stream/{id}": {
+      "get": {
+        "summary": "Проверить доступность потока SoundCloud",
+        "tags": [
+          "Music"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/CoreError401"
+          },
+          "400": {
+            "$ref": "#/components/responses/CoreError400"
+          },
+          "502": {
+            "$ref": "#/components/responses/CoreError502"
+          },
+          "503": {
+            "$ref": "#/components/responses/CoreError503"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
       }
     }
   }

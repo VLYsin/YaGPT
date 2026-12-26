@@ -44,6 +44,11 @@ Two protocols are central:
 
 ### Status and limitations (phase 2)
 
+The active voice session owns the audio path. Unrelated or unsolicited TTS frames
+are ignored. Disconnect, cancellation and timeout release the pipeline. Text/URL
+announcements are not native ESPHome playback: unsupported requests receive one
+negative acknowledgement. For spoken text, see [Core announcements](../../core/docs/jarvis.md).
+
 - ESPHome API server implements plaintext and Noise encryption for the voice-assistant subset; it was tested with our own Noise client (equivalent to aioesphomeapi flow), not yet with a real Home Assistant instance.
 - `station-esphome` streams microphone PCM and plays TTS PCM through arecord/aplay commands by default; actual ALSA device names on Mini 2 and the exact HA TTS audio format need hardware validation.
 - Manual trigger only (SIGUSR1 / stdin); local wake-word integration with the YaGPT station client is phase 4.
@@ -91,6 +96,11 @@ Two protocols are central:
 **Фаза 4 — интеграция и проверка на железе:** mDNS-обнаружение, UI сопряжения Music Assistant, локальный wake-триггер для ESPHome-спутника, сосуществование с AirPlay/bt-proxy, реальные тесты на Станции Мини 2.
 
 ### Статус и ограничения (фаза 2)
+
+Аудио принимает только активная голосовая сессия; посторонние кадры игнорируются.
+Разрыв соединения, отмена и таймаут освобождают голосовой канал. Произвольные
+текстовые и URL-объявления нативно не проигрываются: ESPHome отвечает одним
+отказом, а не подтверждением воспроизведения. Для текста есть [объявления Core](../../core/docs/jarvis.md).
 
 - Сервер ESPHome API реализует plaintext и Noise-шифрование для подмножества voice assistant; проверен своим Noise-клиентом (эквивалент потока aioesphomeapi), с реальным Home Assistant ещё не проверялся.
 - `station-esphome` транслирует PCM микрофона и проигрывает TTS PCM через команды arecord/aplay по умолчанию; реальные имена ALSA-устройств на Мини 2 и точный формат TTS-аудио HA требуют проверки на железе.

@@ -87,7 +87,7 @@ func (s *jobWaitState) serve(q *deviceJobQueue, w http.ResponseWriter, r *http.R
 		delay := time.Until(deadline)
 		jobs := []stationJob{}
 		for _, j := range q.rows {
-			if j.DeviceID != id || j.Status != "queued" || !j.Expires.After(now) {
+			if j.DeviceID != id || j.Status != "queued" || !j.Expires.After(now) || q.incompatible(j) {
 				continue
 			}
 			if j.RetryAfter.After(now) {

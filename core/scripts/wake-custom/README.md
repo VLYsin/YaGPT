@@ -41,14 +41,17 @@ cat .../manifest.jsonl ... > /tmp/wake-data/manifest.jsonl  # объединит
 
 ```sh
 /tmp/wakenv/bin/python core/scripts/wake-tflite.py --serve --bind 172.17.0.1:18783 \
-  --model /path/model.tflite \
+  --model core/scripts/wake-custom/model.tflite \
   --classes gemini,gpt,stop,snooze,resume \
   --map 1=gemini,2=gpt,3=stop,4=snooze,5=resume \
-  --thresholds 0.6,0.6,0.7,0.7,0.7
+  --thresholds 0.5,0.55,0.5,0.4,0.7 --smooth 5
 ```
 
-В ядре выбор TFLite-распознавателя: Web UI → «Компоненты станции → Wake-слово» →
-движок «Локальная TFLite-модель» (или `PUT /v1/components`), `YAGPT_WAKE_TFLITE_URL`.
+Для проверки исходной модели на Go используйте [wake-test и verify_go.py](../../../client/docs/wake-local.md).
+Изменение графа или весов требует обновления раскладки Go и новых эталонных проверок.
+
+В ядре выбор TFLite-распознавателя: Web UI → «Компоненты станции → Слово активации» →
+движок «TFLite на сервере» (или `PUT /v1/components`), `YAGPT_WAKE_TFLITE_URL`.
 Станция присылает короткие VAD-фрагменты; для TFLite-режима в клиенте снижены пороги
 VAD и пауза конца фразы. Модель обучена на синтетике; для реального голоса и шёпота
 желательно дообучение на записях владельца (`--init-weights`).

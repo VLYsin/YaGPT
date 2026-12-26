@@ -44,19 +44,15 @@ func (a CommandAudio) OpenCapture(ctx context.Context) (io.ReadCloser, error) {
 		cancel()
 		return nil, err
 	}
-	done := make(chan struct{})
-	go func() {
-		_ = cmd.Wait()
-		close(done)
-	}()
-	return &cmdReadCloser{rc: out, cancel: cancel, done: done, proc: cmd.Process}, nil
+	// Do not Wait concurrently with reads from StdoutPipe: Wait closes the
+	// descriptor and can discard buffered PCM on short captures.
+	return &cmdReadCloser{rc: out, cancel: cancel, cmd: cmd}, nil
 }
 
 type cmdReadCloser struct {
 	rc     io.ReadCloser
 	cancel context.CancelFunc
-	done   chan struct{}
-	proc   interface{ Kill() error }
+	cmd    *exec.Cmd
 }
 
 func (c *cmdReadCloser) Read(p []byte) (int, error) { return c.rc.Read(p) }
@@ -64,12 +60,7 @@ func (c *cmdReadCloser) Read(p []byte) (int, error) { return c.rc.Read(p) }
 func (c *cmdReadCloser) Close() error {
 	c.cancel()
 	_ = c.rc.Close()
-	select {
-	case <-c.done:
-	case <-time.After(time.Second):
-		_ = c.proc.Kill()
-		<-c.done
-	}
+	_ = c.cmd.Wait()
 	return nil
 }
 
@@ -105,11 +96,14 @@ type cmdWriteCloser struct {
 func (c *cmdWriteCloser) Write(p []byte) (int, error) { return c.w.Write(p) }
 
 func (c *cmdWriteCloser) Close() error {
-	_ = c.w.Close()
-	c.cancel()
+	// EOF lets aplay drain the last buffered frames. Immediate cancellation
+	// can truncate a short response, even if the entire write succeeded.
+	err := c.w.Close()
+	defer c.cancel()
 	select {
 	case <-c.done:
-	case <-time.After(time.Second):
+		return err
+	case <-time.After(2 * time.Second):
+		return errors.New("esphomevoice: playback drain timed out")
 	}
-	return nil
 }

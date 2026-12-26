@@ -16,6 +16,8 @@ import (
 )
 
 type stationTelemetry struct {
+	WakeListener   string `json:"wake_listener,omitempty"`
+	WakeEvent      string `json:"wake_event,omitempty"`
 	LightingState  string `json:"lighting_state,omitempty"`
 	LightingDigest string `json:"lighting_digest,omitempty"`
 	stationExtraMetrics
@@ -127,6 +129,7 @@ func collectStationTelemetry(read func(string) string) stationTelemetry {
 func (c *client) statusWithTelemetry(ctx context.Context) (heartbeat, error) {
 	var h heartbeat
 	metrics := collectStationTelemetry(smallMetricFile)
+	c.wake.report(&metrics, time.Now())
 	if v := c.lighting.Load(); v != nil {
 		metrics.LightingState = v.State
 		metrics.LightingDigest = v.Digest
@@ -152,6 +155,10 @@ func (c *client) statusWithTelemetry(ctx context.Context) (heartbeat, error) {
 	}
 	if e == nil && (h.ID != c.cfg.ID || h.Status != "ready") {
 		e = errors.New("invalid heartbeat")
+	}
+	// After rollback to an older Core, send the legacy payload next time.
+	if e == nil || errors.As(e, &x) && x.status == 400 {
+		c.wake.enabled.Store(e == nil && h.WakeDiagnostics)
 	}
 	if e == nil {
 		c.updateAlarmTone(h.AlarmTone)

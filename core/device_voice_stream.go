@@ -11,8 +11,7 @@ import (
 	"time"
 )
 
-// turnStream keeps the event-stream contract for station clients while the
-// whole answer is produced by the official ChatGPT Voice audio bridge.
+// turnStream is a preview-only SSE envelope around one full voice response.
 func (d *deviceGateway) turnStream(s *core, h http.Handler, c deviceConfig, w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	var id [16]byte
@@ -44,13 +43,10 @@ func (d *deviceGateway) turnStream(s *core, h http.Handler, c deviceConfig, w ht
 		start := time.Now()
 		d.turnCount.Add(1)
 		outcome := "error"
-		provider := "chatgpt_voice"
-		if engine == "gemini" {
-			provider = "gemini_live"
-		}
+		provider := deviceVoiceProvider(s.voice, engine)
 		defer func() {
 			d.turnLastMS.Store(uint64(time.Since(start).Milliseconds()))
-			logInfof("turn-stream: device=%s engine=%q outcome=%s provider=%s ms=%d", c.ID, engine, outcome, provider, time.Since(start).Milliseconds())
+			logInfof("turn-stream: request=%x engine=%q outcome=%s provider=%s ms=%d", id[:6], engine, outcome, provider, time.Since(start).Milliseconds())
 			s.events.record("turn", outcome, time.Since(start), c.ID, provider, "")
 		}()
 		if ctx.Err() != nil {
@@ -62,7 +58,7 @@ func (d *deviceGateway) turnStream(s *core, h http.Handler, c deviceConfig, w ht
 			fail(w, 400, "invalid_audio", "Expected mono PCM16 16 kHz WAV, up to 20 seconds")
 			return
 		}
-		reply, e := s.exchangeVoiceEngine(ctx, audio, h, engine)
+		reply, e := s.exchangeVoiceEngine(ctx, audio, h, engine, false)
 		if ctx.Err() != nil {
 			fail(w, 408, "turn_cancelled", "Turn cancelled")
 			return

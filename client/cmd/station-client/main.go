@@ -27,7 +27,7 @@ import (
 	"unicode/utf8"
 )
 
-const clientVersion = "0.8.5"
+const clientVersion = "0.9.0"
 const defaultConfig = "/data/opt/etc/yagpt-client/config.json"
 const maxInput = 700000
 const maxOutput = 8 << 20
@@ -35,15 +35,18 @@ const micPath = "/sys/class/gpio/gpio414/value"
 const playbackPath = "/proc/asound/card0/pcm0p/sub0/status"
 
 type config struct {
-	Server      string `json:"server"`
-	ID          string `json:"id"`
-	Token       string `json:"token"`
-	Certificate string `json:"certificate"`
-	StateDir    string `json:"state_dir"`
-	AlarmTone   string `json:"alarm_tone,omitempty"`
-	LogLevel    string `json:"log_level,omitempty"`
+	Server         string `json:"server"`
+	ID             string `json:"id"`
+	Token          string `json:"token"`
+	Certificate    string `json:"certificate"`
+	StateDir       string `json:"state_dir"`
+	AlarmTone      string `json:"alarm_tone,omitempty"`
+	LogLevel       string `json:"log_level,omitempty"`
+	DisableWake    bool   `json:"disable_wake,omitempty"`
+	LocalWakeModel string `json:"local_wake_model,omitempty"`
 }
 type client struct {
+	wake      wakeMonitor
 	jobsReady atomic.Bool
 	metrics   stationMetricCache
 	alarmTone atomic.Pointer[string]
@@ -53,13 +56,15 @@ type client struct {
 	base      string
 }
 type heartbeat struct {
-	ID         string    `json:"id"`
-	Version    string    `json:"version"`
-	Provider   string    `json:"provider"`
-	Timezone   string    `json:"timezone"`
-	Status     string    `json:"status"`
-	ServerTime time.Time `json:"server_time"`
-	AlarmTone  string    `json:"alarm_tone,omitempty"`
+	ID              string    `json:"id"`
+	Version         string    `json:"version"`
+	Provider        string    `json:"provider"`
+	Timezone        string    `json:"timezone"`
+	Status          string    `json:"status"`
+	ServerTime      time.Time `json:"server_time"`
+	AlarmTone       string    `json:"alarm_tone,omitempty"`
+	LogLevel        string    `json:"log_level,omitempty"`
+	WakeDiagnostics bool      `json:"wake_diagnostics,omitempty"`
 }
 
 func bounded(r io.Reader, n int64) ([]byte, error) {
@@ -94,6 +99,9 @@ func loadConfig(path string) (config, error) {
 	}
 	if _, e = hex.DecodeString(c.Token); e != nil {
 		return c, errors.New("invalid device credential")
+	}
+	if c.LocalWakeModel != "" && (!filepath.IsAbs(c.LocalWakeModel) || strings.ContainsAny(c.LocalWakeModel, "\r\n\x00")) {
+		return c, errors.New("local_wake_model must be an absolute path")
 	}
 	if c.LogLevel != "" {
 		if _, ok := parseLogLevel(c.LogLevel); !ok {
@@ -606,7 +614,13 @@ func main() {
 	}
 	args := f.Args()
 	if len(args) == 0 {
-		fmt.Println("yagpt-station", clientVersion, "status | text | talk | tts | serve | spotify-profile [--stage]")
+		fmt.Println("yagpt-station", clientVersion, "status | text | talk | tts | serve | wake-test -model MODEL FILE... | spotify-profile [--stage]")
+		return
+	}
+	if args[0] == "wake-test" {
+		if err := runWakeTest(args[1:], os.Stdout); err != nil {
+			log.Fatal(err)
+		}
 		return
 	}
 	if args[0] == "version" {

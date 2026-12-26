@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"os"
@@ -39,6 +40,25 @@ func writeModelState(path, value string) error {
 	return os.Rename(name, path)
 }
 
+// Keep the public result independent of the raw response or close reason.
+// In particular, "context deadline exceeded" is not quota exhaustion.
+func geminiProbeFailure(code int, reason string) (string, string) {
+	reason = strings.ToLower(reason)
+	switch {
+	case code == 401 || code == 403 || strings.Contains(reason, "unauthenticated") ||
+		strings.Contains(reason, "permission_denied") || strings.Contains(reason, "api key") || strings.Contains(reason, "api_key_invalid"):
+		return "auth_failed", "Gemini отклонил ключ или доступ к модели."
+	case strings.Contains(reason, "quota") || strings.Contains(reason, "resource_exhausted"):
+		return "quota_exceeded", "Достигнут лимит Gemini Live. Проверьте квоты в AI Studio."
+	case code == 429 || strings.Contains(reason, "rate limit") || strings.Contains(reason, "too many requests"):
+		return "rate_limited", "Gemini ограничил запросы. Проверьте частоту и квоту в AI Studio."
+	case code == 504 || strings.Contains(reason, "deadline_exceeded") || strings.Contains(reason, "deadline exceeded"):
+		return "timeout", "Gemini Live не ответил вовремя."
+	default:
+		return "error", "Ошибка подключения Gemini Live."
+	}
+}
+
 func probeGeminiLive(ctx context.Context) map[string]any {
 	g := newGeminiVoice()
 	out := map[string]any{"model": g.model, "voice": g.voice}
@@ -59,14 +79,24 @@ func probeGeminiLive(ctx context.Context) map[string]any {
 	u.RawQuery = q.Encode()
 	cctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
-	conn, _, e := websocket.Dial(cctx, u.String(), nil)
+	conn, resp, e := websocket.Dial(cctx, u.String(), nil)
 	if e != nil {
-		out["status"] = "unavailable"
-		out["message"] = "Не удалось подключиться к Gemini Live."
+		switch {
+		case resp != nil && (resp.StatusCode == 401 || resp.StatusCode == 403 || resp.StatusCode == 429):
+			out["status"], out["message"] = geminiProbeFailure(resp.StatusCode, "")
+		case cctx.Err() != nil:
+			out["status"], out["message"] = "timeout", "Gemini Live не ответил вовремя."
+		default:
+			out["status"], out["message"] = "unavailable", "Не удалось подключиться к Gemini Live."
+		}
 		return out
 	}
 	defer conn.CloseNow()
-	b, _ := json.Marshal(g.setupPayload())
+	// Probe only the selected audio setup. Never send the conversational
+	// instructions, tools, device details or user audio to check availability.
+	b, _ := json.Marshal(map[string]any{"setup": map[string]any{
+		"model": "models/" + g.model, "generationConfig": g.audioGenerationConfig(),
+	}})
 	if e = conn.Write(cctx, websocket.MessageText, b); e != nil {
 		out["status"] = "unavailable"
 		out["message"] = "Не удалось отправить запрос Gemini Live."
@@ -75,54 +105,31 @@ func probeGeminiLive(ctx context.Context) map[string]any {
 	for {
 		typ, msg, e := conn.Read(cctx)
 		if e != nil {
-			s := strings.ToLower(e.Error())
+			var closeErr websocket.CloseError
 			switch {
-			case strings.Contains(s, "quota") || strings.Contains(s, "exceeded") || strings.Contains(s, "resource_exhausted"):
-				out["status"] = "quota_exceeded"
-				out["message"] = "Квота Gemini Live исчерпана — проверь план и лимиты в Google AI Studio."
-			case strings.Contains(s, "401") || strings.Contains(s, "403") || strings.Contains(s, "unauth") || strings.Contains(s, "api key"):
-				out["status"] = "auth_failed"
-				out["message"] = "Ключ Gemini отклонён."
 			case cctx.Err() != nil:
-				out["status"] = "timeout"
-				out["message"] = "Gemini Live не ответил вовремя."
+				out["status"], out["message"] = geminiProbeFailure(504, "")
+			case errors.As(e, &closeErr):
+				out["status"], out["message"] = geminiProbeFailure(0, closeErr.Reason)
 			default:
-				out["status"] = "error"
-				out["message"] = "Ошибка подключения Gemini Live."
+				out["status"], out["message"] = geminiProbeFailure(0, "")
 			}
 			return out
 		}
 		if typ != websocket.MessageText && typ != websocket.MessageBinary {
 			continue
 		}
-		var ev struct {
-			SetupComplete json.RawMessage `json:"setupComplete"`
-			Error         *struct {
-				Code    int    `json:"code"`
-				Status  string `json:"status"`
-				Message string `json:"message"`
-			} `json:"error"`
-		}
+		var ev geminiSetupEvent
 		if json.Unmarshal(msg, &ev) != nil {
 			continue
 		}
 		if ev.Error != nil {
-			s := strings.ToLower(ev.Error.Status + " " + ev.Error.Message)
-			if ev.Error.Code == 401 || ev.Error.Code == 403 || strings.Contains(s, "api key") {
-				out["status"] = "auth_failed"
-				out["message"] = "Ключ Gemini отклонён."
-			} else if strings.Contains(s, "quota") || strings.Contains(s, "exceeded") || strings.Contains(s, "resource") {
-				out["status"] = "quota_exceeded"
-				out["message"] = "Квота Gemini Live исчерпана."
-			} else {
-				out["status"] = "error"
-				out["message"] = "Gemini Live вернул ошибку."
-			}
+			out["status"], out["message"] = geminiProbeFailure(ev.Error.Code, ev.Error.Status+" "+ev.Error.Message)
 			return out
 		}
-		if len(ev.SetupComplete) > 0 {
+		if ev.complete() {
 			out["status"] = "ok"
-			out["message"] = "Gemini Live доступен, квота не исчерпана."
+			out["message"] = "Подключение установлено. Остаток квоты сервис не сообщил."
 			return out
 		}
 	}
@@ -138,15 +145,22 @@ func probeVoiceBridge(ctx context.Context) map[string]any {
 	case !b.Ready(ctx):
 		out["status"] = "not_ready"
 		out["message"] = "Нужен открытый браузерный сеанс ChatGPT Voice и виртуальные устройства PulseAudio."
+	case b.browserStatus(ctx)["browser_capture"] != true:
+		out["status"] = "not_ready"
+		out["message"] = "Нет активного захвата виртуального микрофона в выделенном браузере."
 	default:
 		out["status"] = "bridge_ready"
-		out["message"] = "Мост готов; остаток квоты Voice проверяется при реальном запросе."
+		out["message"] = "Аудиомост активен. Вход в ChatGPT и остаток квоты не проверялись."
 	}
 	return out
 }
 
 func registerVoiceQuota(s *core, mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/voice/models", s.protected(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodHead {
+			w.Header().Set("Content-Type", "application/json")
+			return
+		}
 		g := newGeminiVoice()
 		textModels := []string{}
 		if geminiReady() {
@@ -197,6 +211,10 @@ func registerVoiceQuota(s *core, mux *http.ServeMux) {
 		respond(w, 200, map[string]any{"live_model": newGeminiVoice().model, "text_model": geminiDefaultTextModel()})
 	}))
 	mux.HandleFunc("GET /v1/voice/quota", s.protected(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodHead {
+			w.Header().Set("Content-Type", "application/json")
+			return
+		}
 		respond(w, 200, map[string]any{
 			"gemini":        probeGeminiLive(r.Context()),
 			"chatgpt_voice": probeVoiceBridge(r.Context()),

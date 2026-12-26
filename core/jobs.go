@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -55,13 +56,14 @@ type jobAck struct {
 	Message string `json:"message,omitempty"`
 }
 type deviceJobQueue struct {
-	wait   jobWaitState
-	events *eventStore
-	mu     sync.Mutex
-	path   string
-	now    func() time.Time
-	loaded bool
-	rows   []stationJob
+	wait    jobWaitState
+	events  *eventStore
+	primary *deviceGateway
+	mu      sync.Mutex
+	path    string
+	now     func() time.Time
+	loaded  bool
+	rows    []stationJob
 }
 
 func newDeviceJobQueue(path string) *deviceJobQueue {
@@ -93,7 +95,7 @@ func (r jobRequest) valid() bool {
 	case "volume_up", "volume_down":
 		return r.Value == nil || (*r.Value >= 5 && *r.Value <= 20)
 	case "say":
-		return r.Value == nil && strings.TrimSpace(r.Text) != "" && jobText(r.Text, 300)
+		return (r.Value == nil || (*r.Value >= 0 && *r.Value <= 100)) && strings.TrimSpace(r.Text) != "" && jobText(r.Text, 300)
 	case "media_play":
 		return r.Value == nil && jobHex(r.MediaID)
 	case "radio_play":
@@ -148,7 +150,11 @@ func (q *deviceJobQueue) load() error {
 	}
 	seen := map[string]bool{}
 	for _, j := range rows {
-		if !jobHex(j.ID) || seen[j.ID] || !deviceIDPattern.MatchString(j.DeviceID) || !(jobRequest{Operation: j.Operation, Value: j.Value, Text: j.Text, MediaID: j.MediaID, RadioID: j.RadioID}).valid() || !j.Expires.After(j.Created) || !jobText(j.Message, 160) || (!j.PlaybackFinishedAt.IsZero() && (j.Operation != "media_play" || j.Status != "completed")) || (j.Status != "queued" && j.Status != "completed" && j.Status != "failed") {
+		args := jobRequest{
+			Operation: j.Operation, Value: j.Value, Text: j.Text, MediaID: j.MediaID, RadioID: j.RadioID,
+			SoundCloudID: j.SoundCloudID, YouTubeID: j.YouTubeID, VolumeTarget: j.VolumeTarget, Tone: j.Tone,
+		}
+		if !jobHex(j.ID) || seen[j.ID] || !deviceIDPattern.MatchString(j.DeviceID) || !args.valid() || !j.Expires.After(j.Created) || !jobText(j.Message, 160) || (!j.PlaybackFinishedAt.IsZero() && (j.Operation != "media_play" || j.Status != "completed")) || (j.Status != "queued" && j.Status != "completed" && j.Status != "failed") {
 			return errors.New("invalid persisted job")
 		}
 		seen[j.ID] = true
@@ -195,8 +201,64 @@ func jobView(j stationJob, now time.Time) stationJob {
 func jobStorage(w http.ResponseWriter) {
 	fail(w, 503, "job_storage", "Device job storage is unavailable")
 }
+
+// Refuse a new recording on an explicit mute, even if a stale readiness
+// flag says otherwise. Cancellation uses the job channel, not the microphone.
+func (t *deviceTelemetry) readyForMicJob(op string) bool {
+	if t == nil || time.Since(t.LastChecked) > 12*time.Second {
+		return false
+	}
+	if op == "listen_cancel" {
+		return t.JobsReady != nil && *t.JobsReady
+	}
+	if t.Muted != nil && *t.Muted {
+		return false
+	}
+	switch op {
+	case "listen":
+		return t.ExplicitReady != nil && *t.ExplicitReady
+	case "dialog":
+		return t.DialogReady != nil && *t.DialogReady
+	}
+	return false
+}
+
+// The 0.8 client accepts a say job but silently plays it at its usual
+// speech volume, even for value=0. Keep ordinary announcements compatible.
+// Telemetry versions are validated as three numeric components on input.
+func (t *deviceTelemetry) supportsSayVolume() bool {
+	if t == nil {
+		return false
+	}
+	major, rest, _ := strings.Cut(t.Version, ".")
+	minor, _, _ := strings.Cut(rest, ".")
+	ma, _ := strconv.Atoi(major)
+	mi, _ := strconv.Atoi(minor)
+	return ma > 0 || mi >= 9
+}
+
+func (d *deviceGateway) legacySayVolume() bool {
+	if d == nil {
+		return false
+	}
+	t := d.telemetryStore.latest()
+	return t != nil && !t.supportsSayVolume()
+}
+
+func rejectLegacyVolume(w http.ResponseWriter) {
+	fail(w, 409, "say_volume_unsupported", "Per-announcement volume requires station client 0.9.0 or newer")
+}
+
+// Recheck on delivery too, including a long poll woken after a downgrade.
+func (q *deviceJobQueue) incompatible(j stationJob) bool {
+	return j.Operation == "say" && j.Value != nil && q.primary.legacySayVolume()
+}
+
 func (s *core) registerJobs(m *http.ServeMux, q *deviceJobQueue) {
+	q.mu.Lock()
 	q.events = &s.events
+	q.primary = s.device
+	q.mu.Unlock()
 	m.HandleFunc("POST /v1/device/jobs", s.protected(func(w http.ResponseWriter, r *http.Request) {
 		if s.device == nil {
 			fail(w, 409, "no_device", "No device is configured")
@@ -210,9 +272,12 @@ func (s *core) registerJobs(m *http.ServeMux, q *deviceJobQueue) {
 			fail(w, 400, "invalid_job", "Unsupported operation, argument, or lifetime")
 			return
 		}
+		if p.Operation == "say" && p.Value != nil && s.device.legacySayVolume() {
+			rejectLegacyVolume(w)
+			return
+		}
 		if p.Operation == "listen" || p.Operation == "listen_cancel" || p.Operation == "dialog" {
-			t := s.device.telemetryStore.latest()
-			if !s.device.online() || t == nil || time.Since(t.LastChecked) > 12*time.Second || (p.Operation == "listen" && (t.ExplicitReady == nil || !*t.ExplicitReady)) || (p.Operation == "listen_cancel" && (t.JobsReady == nil || !*t.JobsReady)) || (p.Operation == "dialog" && (t.DialogReady == nil || !*t.DialogReady)) {
+			if !s.device.online() || !s.device.telemetryStore.latest().readyForMicJob(p.Operation) {
 				fail(w, 409, "listen_unavailable", "Explicit microphone window is not ready")
 				return
 			}
@@ -316,7 +381,7 @@ func (q *deviceJobQueue) list(w http.ResponseWriter, id string, device bool) {
 			idx = i
 		}
 		j := jobView(q.rows[idx], now)
-		if device && (j.DeviceID != id || j.Status != "queued" || j.RetryAfter.After(now)) {
+		if device && (j.DeviceID != id || j.Status != "queued" || j.RetryAfter.After(now) || q.incompatible(j)) {
 			continue
 		}
 		items = append(items, j)

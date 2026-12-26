@@ -15,8 +15,9 @@ Accepts 16 kHz mono PCM16 WAV. No audio is stored or sent to the network.
 Serve mode:  wake-tflite.py --serve --bind 127.0.0.1:18783 --model model.tflite --kind gemini
 CLI mode:    wake-tflite.py model.tflite [--wav file.wav ...] [--map 0=gemini]
 """
-import argparse, io, json, os, sys, wave
+import argparse, hashlib, io, json, os, sys, wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Lock
 
 import numpy as np
 
@@ -24,6 +25,16 @@ SR, FRAME, SHIFT, NFFT, NMEL = 16000, 400, 160, 512, 40
 CHUNK = 6          # frames per station-model call
 SMOOTH = 11        # frames for moving average
 MAX_BODY = 400 * 1024
+# Match the pinned layout in client/internal/spotter. Never infer class names
+# or sensitivity for arbitrary six-output models from tensor shape alone.
+STATION_SHA256 = "0c9685a0414ffdacf900afa3aa3df98807532939e302d2278874deb7b322a069"
+
+
+def bundled_model(path):
+    if os.path.getsize(path) != 274688:
+        return False
+    with open(path, "rb") as model:
+        return hashlib.sha256(model.read(274689)).hexdigest() == STATION_SHA256
 
 
 def mel_matrix():
@@ -45,7 +56,7 @@ WIN = ((0.5 - 0.5 * np.cos(2 * np.pi * np.arange(FRAME) / (FRAME - 1))) ** 0.85)
 
 def fbank(x16):
     """x16: float32 in int16 scale -> [T, 40] log-mel (same as station-custom-wake-word)."""
-    n = 1 + max(0, (len(x16) - FRAME) // SHIFT)
+    n = 1 + (len(x16) - FRAME) // SHIFT
     if n <= 0:
         return np.zeros((0, NMEL), np.float32)
     idx = np.arange(FRAME)[None, :] + SHIFT * np.arange(n)[:, None]
@@ -59,10 +70,13 @@ def fbank(x16):
 
 
 def read_wav_pcm(raw):
-    w = wave.open(io.BytesIO(raw), "rb")
-    if w.getnchannels() != 1 or w.getsampwidth() != 2 or w.getframerate() != SR:
-        raise ValueError("expected 16 kHz mono PCM16 WAV")
-    return w.readframes(w.getnframes())
+    with wave.open(io.BytesIO(raw), "rb") as w:
+        if w.getnchannels() != 1 or w.getsampwidth() != 2 or w.getframerate() != SR:
+            raise ValueError("expected 16 kHz mono PCM16 WAV")
+        pcm = w.readframes(w.getnframes())
+        if not pcm or len(pcm) != 2 * w.getnframes():
+            raise ValueError("empty or incomplete WAV")
+        return pcm
 
 
 def read_wav(raw):
@@ -141,7 +155,7 @@ class Spotter:
     def score(self, x16):
         f = fbank(x16)
         if len(f) < CHUNK:
-            return np.zeros((0, 1), np.float32)
+            return np.zeros((0, self.num_classes), np.float32)
         feats = f if getattr(self, "width", 80) == 40 else np.concatenate([f, f], axis=1)
         arr = self.run(feats)
         return arr
@@ -157,99 +171,207 @@ class Spotter:
         return np.array(probs, dtype=np.float32)
 
 
+def class_map(count, classes, mapping, kind):
+    """Class 0 is filler on station models, but the only class on micro."""
+    names = [s.strip() for s in classes.split(",")] if classes else []
+    if names and len(names) != count:
+        if count > 1 and len(names) == count - 1:
+            names.insert(0, "")
+        else:
+            raise ValueError("--classes count does not match model classes")
+    result = dict(enumerate(names))
+    if not result and not mapping:
+        result = {0: kind} if count == 1 else {1: "gemini", 2: "gpt"}
+    for kv in mapping.split(",") if mapping else []:
+        key, sep, value = kv.partition("=")
+        if not sep or not key.strip().isdigit() or not value.strip() or int(key) >= count:
+            raise ValueError("invalid --map entry")
+        result[int(key)] = value.strip()
+    if count == 1 and not result.get(0):
+        raise ValueError("single-class model requires --kind or --map 0=...")
+    return {i: name for i, name in result.items() if name and i < count}
+
+
+def class_cutoffs(count, threshold, overrides):
+    vals = [float(x) for x in overrides.split(",")] if overrides else [threshold]
+    if not all(0 < v <= 1 for v in [threshold, *vals]):
+        raise ValueError("thresholds must be in (0, 1]")
+    if len(vals) == 1:
+        return vals * count
+    if len(vals) == count - 1:
+        return [threshold] + vals
+    if len(vals) != count:
+        raise ValueError("--thresholds count does not match model classes")
+    return vals
+
+
+def decide(scores, mapping, thresholds, include_filler=False):
+    """Pick only mapped classes. Report the nearest miss without activating it."""
+    if len(scores) == 0:
+        return {"kind": "", "score": 0.0, "class": -1}
+    peaks = scores.max(axis=0)
+    candidates = [i for i in mapping if (i or include_filler) and np.isfinite(peaks[i])]
+    if not candidates:
+        return {"kind": "", "score": 0.0, "class": -1}
+    passed = [i for i in candidates if float(peaks[i]) >= thresholds[i]]
+    idx = max(passed or candidates, key=lambda i: (peaks[i], -i))
+    return {"kind": mapping[idx] if passed else "", "score": float(peaks[idx]),
+            "class": idx, "threshold": thresholds[idx]}
+
+
+def voice_blocks(pcm):
+    blocks = np.frombuffer(pcm, "<i2").astype(np.int32)
+    blocks = np.abs(blocks[:len(blocks) // SHIFT * SHIFT].reshape(-1, SHIFT))
+    return (blocks.sum(axis=1) // SHIFT > 60) & (blocks.max(axis=1) > 200)
+
+
+def decision_end(frame, score_count):
+    # Convolution is centered. Only complete model chunks are returned; each
+    # frame consumes 25 ms and advances 10 ms. Round up to a capture block.
+    lookahead = (SMOOTH - 1) // 2 if score_count >= SMOOTH else 0
+    return ((frame + lookahead) // CHUNK + 1) * CHUNK + (FRAME - 1) // SHIFT
+
+
+def name_timing(pcm, scores, decision):
+    """Match the client's 10 ms VAD and six-frame streaming decision delay."""
+    if decision["kind"] not in ("gemini", "gpt"):
+        return {}
+    crossings = np.flatnonzero(scores[:, decision["class"]] >= decision["threshold"])
+    active = voice_blocks(pcm)
+    onset = np.flatnonzero(active)
+    if not len(crossings) or not len(onset):
+        return {}
+    end = decision_end(int(crossings[0]), len(scores))
+    return {"name_ms": max(0, end - int(onset[0])) * 10,
+            "tail_ms": int(active[end:].sum()) * 10}
+
+
+def station_decision(pcm, scores, mapping, thresholds, include_filler, mode):
+    """Only idle listeners may latch an opening name before a louder command."""
+    if mode == "ring":
+        mapping = {i: k for i, k in mapping.items() if k in ("stop", "snooze")}
+    result = decide(scores, mapping, thresholds, include_filler)
+    if mode == "idle" and result["kind"]:
+        # Compare actual crossings rather than letting a later word choose the
+        # assistant. Never lower the configured cutoffs or count trailing peaks
+        # toward the Core's minimum score for the opening name.
+        first = []
+        for i in mapping:
+            if not (i or include_filler) or not np.isfinite(scores[:, i]).all():
+                continue
+            hits = np.flatnonzero(scores[:, i] >= thresholds[i])
+            if len(hits):
+                first.append((int(hits[0]), -float(scores[hits[0], i]), i))
+        if not first:
+            result["kind"] = ""
+            return result
+        _, _, i = min(first)
+        if mapping[i] in ("gemini", "gpt"):
+            onset = np.flatnonzero(voice_blocks(pcm))
+            if not len(onset):
+                result["kind"] = ""
+                return result
+            ends = decision_end(np.arange(len(scores)), len(scores))
+            opening = scores[ends <= int(onset[0]) + 120]
+            result = decide(opening, {i: mapping[i]}, thresholds, include_filler)
+    result.update(name_timing(pcm, scores, result))
+    return result
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("model", nargs="?")
+    ap.add_argument("--model", dest="model_file", help="TFLite model path (or supply positionally)")
     ap.add_argument("--serve", action="store_true")
     ap.add_argument("--bind", default=os.environ.get("WAKE_TFLITE_BIND", "127.0.0.1:18783"))
     ap.add_argument("--wav", nargs="*")
     ap.add_argument("--classes", default=os.environ.get("WAKE_TFLITE_CLASSES", ""))
-    ap.add_argument("--map", default=os.environ.get("WAKE_TFLITE_MAP", "1=gemini,2=gpt"))
+    ap.add_argument("--map", default=os.environ.get("WAKE_TFLITE_MAP", ""))
     ap.add_argument("--kind", default=os.environ.get("WAKE_TFLITE_KIND", ""),
                     help="kind for single-class microWakeWord models when map has no 0=... entry")
-    ap.add_argument("--threshold", type=float, default=float(os.environ["WAKE_TFLITE_THRESHOLD"]) if os.environ.get("WAKE_TFLITE_THRESHOLD") else None)
+    ap.add_argument("--threshold", type=float, default=os.environ.get("WAKE_TFLITE_THRESHOLD") or None)
     ap.add_argument("--thresholds", default=os.environ.get("WAKE_TFLITE_THRESHOLDS", ""),
                     help="Per-class thresholds as comma list, e.g. 0.5,0.6,0.4; class 0 is ignored for station models")
     ap.add_argument("--include-filler", action="store_true", help="Do not skip class 0 (filler) for station models")
-    ap.add_argument("--smooth", type=int, default=int(os.environ.get("WAKE_TFLITE_SMOOTH", "11"))) 
+    ap.add_argument("--smooth", type=int, default=os.environ.get("WAKE_TFLITE_SMOOTH") or None)
     a = ap.parse_args()
-    model_path = a.model or os.environ.get("WAKE_TFLITE_MODEL", "")
+    if a.model and a.model_file:
+        ap.error("supply the model once, either as a positional argument or --model")
+    if a.smooth is not None and not 1 <= a.smooth <= 100:
+        ap.error("--smooth must be between 1 and 100 frames")
+    model_path = a.model_file or a.model or os.environ.get("WAKE_TFLITE_MODEL", "")
     if not model_path or not os.path.exists(model_path):
         raise SystemExit("wake-tflite: TFLITE model path is required (WAKE_TFLITE_MODEL)")
     sp = Spotter(model_path)
+    bundled = sp.mode == "station" and bundled_model(model_path)
+    if bundled:
+        if not a.classes and not a.map:
+            a.classes = "gemini,gpt,stop,snooze,resume"
+        if a.threshold is None and not a.thresholds:
+            a.thresholds = "0.5,0.55,0.5,0.4,0.7"
     classes = [c.strip() for c in a.classes.split(",") if c.strip()]
-    mapping = {}
-    for kv in a.map.split(","):
-        if "=" in kv:
-            k, v = kv.split("=", 1)
-            if k.strip().isdigit(): mapping[int(k)] = v.strip()
+    count = getattr(sp, "num_classes", 1)
     threshold = a.threshold if a.threshold is not None else (sp.cutoff if sp.mode == "micro" else 0.5)
-    class_thresholds = [threshold] * getattr(sp, "num_classes", 1)
-    if a.thresholds:
-        vals = [float(x) for x in a.thresholds.split(",") if x.strip()]
-        if len(vals) == 1:
-            class_thresholds = vals * len(class_thresholds)
-        elif len(vals) == len(class_thresholds):
-            class_thresholds = vals
-        elif len(vals) == len(class_thresholds) - 1:
-            class_thresholds = [threshold] + vals
-        else:
-            raise SystemExit("wake-tflite: --thresholds count does not match model classes")
+    try:
+        mapping = class_map(count, a.classes, a.map, a.kind)
+        thresholds = class_cutoffs(count, threshold, a.thresholds)
+    except ValueError as exc:
+        ap.error(str(exc))
     global SMOOTH
-    SMOOTH = max(1, a.smooth)
+    SMOOTH = a.smooth if a.smooth is not None else (5 if bundled else 11)
+    health = {"status": "ok", "model": os.path.basename(model_path), "mode": sp.mode,
+              "threshold": thresholds[0] if count == 1 else threshold,
+              "thresholds": thresholds, "mapping": mapping}
+    if sp.mode == "station":
+        health["smooth"] = SMOOTH
 
-    def classify(raw):
-        if sp.mode == "micro":
-            probs = sp.micro_probs(read_wav_pcm(raw))
-            if len(probs) == 0:
-                return {"kind": "", "score": 0.0, "class": 0}
-            best = float(probs.max())
-            if best < threshold:
-                return {"kind": "", "score": round(best, 4), "class": 0}
-            kind = mapping.get(0, classes[0] if classes else a.kind)
-            return {"kind": kind, "score": round(best, 4), "class": 0}
-        x = read_wav(raw)
-        scores = sp.score(x)
-        if len(scores) == 0:
-            return {"kind": "", "score": 0.0, "class": -1}
-        best_cls, best = -1, 0.0
-        ncls = scores.shape[1]
-        start_cls = 0 if (a.include_filler or ncls <= 1) else 1
-        for cls in range(start_cls, ncls):
-            peak = float(scores[:, cls].max())
-            if peak >= class_thresholds[cls] and peak > best:
-                best, best_cls = peak, cls
-        if best_cls < 0:
-            return {"kind": "", "score": 0.0, "class": best_cls}
-        kind = mapping.get(best_cls, classes[best_cls] if best_cls < len(classes) else "")
-        return {"kind": kind, "score": round(best, 4), "class": best_cls}
+    # Both the signature runner and micro model state belong to this interpreter.
+    # Do not interleave utterances from different HTTP worker threads.
+    inference_lock = Lock()
+
+    def classify(raw, mode=""):
+        pcm = read_wav_pcm(raw)
+        with inference_lock:
+            if sp.mode == "micro":
+                scores = sp.micro_probs(pcm).reshape(-1, 1)
+            else:
+                scores = sp.score(np.frombuffer(pcm, "<i2").astype(np.float32))
+        if sp.mode == "station":
+            return station_decision(pcm, scores, mapping, thresholds, a.include_filler or count == 1, mode)
+        return decide(scores, mapping, thresholds, True)
+
     if a.wav:
         for p in a.wav:
             print(p, json.dumps(classify(open(p, "rb").read()), ensure_ascii=False))
         return
     if not a.serve:
-        print(json.dumps({"mode": sp.mode, "threshold": threshold, "inputs": list(sp.ins.keys()), "classes": classes}))
+        print(json.dumps({**health, "inputs": list(sp.ins.keys()), "classes": classes}))
         return
     host, port = a.bind.rsplit(":", 1)
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt, *args): pass
         def do_GET(self):
             if self.path == "/healthz":
-                body = json.dumps({"status": "ok", "model": os.path.basename(model_path), "mode": sp.mode, "threshold": threshold}).encode()
+                body = json.dumps(health).encode()
                 self.send_response(200); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
             else:
                 self.send_response(404); self.end_headers()
         def do_POST(self):
             if self.path != "/recognize":
                 self.send_response(404); self.end_headers(); return
-            n = int(self.headers.get("Content-Length", "0"))
+            try:
+                n = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                n = 0
             if n <= 0 or n > MAX_BODY:
                 self.send_response(413); self.end_headers(); return
             raw = self.rfile.read(n)
             try:
-                res = classify(raw)
-            except Exception as e:
-                self.send_response(400); self.end_headers(); self.wfile.write(str(e).encode()); return
+                res = classify(raw, self.headers.get("X-YaGPT-Wake-Mode", ""))
+            except (ValueError, wave.Error, EOFError):
+                self.send_response(400); self.end_headers(); return
+            except Exception:
+                self.send_response(500); self.end_headers(); return
             body = json.dumps(res, ensure_ascii=False).encode()
             self.send_response(200); self.send_header("Content-Type", "application/json; charset=utf-8"); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
     print(f"wake-tflite: listening on {a.bind} model={model_path} mode={sp.mode}", flush=True)

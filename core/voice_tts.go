@@ -22,6 +22,7 @@ var (
 )
 
 type voiceSynthesizer interface {
+	Ready(context.Context) bool
 	Synthesize(ctx context.Context, text string) ([]byte, error)
 }
 
@@ -69,7 +70,7 @@ func (s *core) ttsHandler(w http.ResponseWriter, r *http.Request) {
 				fail(w, 408, "tts_cancelled", "Synthesis cancelled")
 				return
 			}
-			logWarnf("tts: synthesis failed: %v", e)
+			logWarnf("tts: synthesis failed")
 			fail(w, 502, "tts_failed", "Speech synthesis failed")
 			return
 		}
@@ -84,9 +85,8 @@ func (s *core) ttsHandler(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// announceHandler queues a spoken announcement on the station (the same path as
-// Jarvis /api/ha/announce: optional speech volume, then the "say" job).
-func (s *core) announceHandler(w http.ResponseWriter, r *http.Request) {
+// Keep volume and text in one job: audio focus can reorder independent jobs.
+func (s *core) announceHandler(h http.Handler, w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Text   string `json:"text"`
 		Volume *int   `json:"volume"`
@@ -106,25 +106,38 @@ func (s *core) announceHandler(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "invalid_announce_volume", "Volume must be 0–100")
 		return
 	}
-	if !s.ttsReady() {
-		fail(w, 503, "tts_unavailable", "Jarvis TTS is disabled; set YAGPT_TTS_ENGINE=gemini_live or realtime_api")
+	if syn := jarvisTTSProvider(); syn == nil || !syn.Ready(r.Context()) {
+		fail(w, 503, "tts_unavailable", "Jarvis TTS is disabled or not configured")
 		return
 	}
-	s.work(w, r, func(ctx context.Context) {
-		h := s.handler()
-		if in.Volume != nil {
-			if !queueVoiceJob(ctx, s, h, map[string]any{"operation": "volume_set", "value": *in.Volume, "volume_target": "speech"}) {
-				fail(w, 503, "station_unavailable", "Station did not accept the announcement")
-				return
-			}
-		}
-		if !queueVoiceJob(ctx, s, h, map[string]any{"operation": "say", "text": text}) {
-			fail(w, 503, "station_unavailable", "Station did not accept the announcement")
-			return
-		}
-		logInfof("announce: queued text_len=%d volume=%v", len([]rune(text)), in.Volume)
-		respond(w, 200, map[string]any{"ok": true, "status": "queued", "tts": s.ttsReady()})
-	})
+	if in.Volume != nil && s.device.legacySayVolume() {
+		rejectLegacyVolume(w)
+		return
+	}
+	job := map[string]any{"operation": "say", "text": text}
+	if in.Volume != nil {
+		job["value"] = *in.Volume
+	}
+	if !queueVoiceJob(r.Context(), s, h, job) {
+		fail(w, 503, "station_unavailable", "Station did not accept the announcement")
+		return
+	}
+	logInfof("announce: queued text_len=%d volume_override=%t", utf8.RuneCountInString(text), in.Volume != nil)
+	respond(w, 200, map[string]any{"ok": true, "status": "queued", "tts": true})
+}
+
+// ttsStatus checks local configuration only. A successful check is not a
+// quota probe and must never synthesize speech or start a provider session.
+func ttsStatus(ctx context.Context) map[string]any {
+	syn := jarvisTTSProvider()
+	engine := "off"
+	switch syn.(type) {
+	case *geminiVoice:
+		engine = "gemini_live"
+	case *realtimeVoice:
+		engine = "realtime_api"
+	}
+	return map[string]any{"engine": engine, "configured": syn != nil && syn.Ready(ctx)}
 }
 
 // ttsReady reports whether the separate Jarvis TTS provider is enabled.

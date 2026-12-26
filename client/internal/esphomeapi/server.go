@@ -62,6 +62,7 @@ func (c Config) withDefaults() Config {
 
 // Callbacks receives decoded client messages. All fields are optional.
 type Callbacks struct {
+	OnDisconnect              func(*Session)
 	OnVoiceAssistantSubscribe func(*Session, bool, uint32)
 	OnVoiceAssistantAudio     func(*Session, []byte, bool)
 	OnVoiceAssistantResponse  func(*Session, VoiceAssistantResponse)
@@ -99,7 +100,13 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 
 // HandleConn serves one ESPHome API client connection.
 func (s *Server) HandleConn(ctx context.Context, conn net.Conn) error {
-	defer conn.Close()
+	var sess *Session
+	defer func() {
+		_ = conn.Close() // Unblock a pending frame write before stopping the subscriber.
+		if sess != nil && s.callbacks.OnDisconnect != nil {
+			s.callbacks.OnDisconnect(sess)
+		}
+	}()
 	done := make(chan struct{})
 	defer close(done)
 	go func() {
@@ -120,7 +127,7 @@ func (s *Server) HandleConn(ctx context.Context, conn net.Conn) error {
 	} else {
 		tr = &plainTransport{conn: conn, r: bufio.NewReader(conn)}
 	}
-	sess := &Session{tr: tr}
+	sess = &Session{tr: tr, conn: conn}
 	helloDone := false
 	for {
 		typ, payload, err := tr.Recv()
@@ -209,10 +216,13 @@ func (s *Server) HandleConn(ctx context.Context, conn net.Conn) error {
 			if err != nil {
 				return err
 			}
-			if s.callbacks.OnVoiceAssistantAnnounce != nil {
-				s.callbacks.OnVoiceAssistantAnnounce(sess, req)
+			// A satellite without announcement support must not report success.
+			// This is the only acknowledgement for this request.
+			handle := s.callbacks.OnVoiceAssistantAnnounce
+			if handle != nil {
+				handle(sess, req)
 			}
-			if err := sess.SendRaw(MsgVoiceAssistantAnnounceFinished, EncodeAnnounceFinished(true)); err != nil {
+			if err := sess.SendAnnounceFinished(handle != nil); err != nil {
 				return err
 			}
 		case MsgDisconnectRequest:
@@ -226,15 +236,24 @@ func (s *Server) HandleConn(ctx context.Context, conn net.Conn) error {
 
 // Session is one connected ESPHome API client.
 type Session struct {
-	tr frameTransport
-	mu sync.Mutex
+	conn net.Conn
+	tr   frameTransport
+	mu   sync.Mutex
 }
 
 // SendRaw writes one frame to the client.
 func (s *Session) SendRaw(msgType uint32, payload []byte) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.tr.Send(msgType, payload)
+	// A non-reading peer must not hold the station's audio session forever.
+	if err := s.conn.SetWriteDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		return err
+	}
+	err := s.tr.Send(msgType, payload)
+	if err != nil {
+		_ = s.conn.Close() // A partially written frame cannot be replayed.
+	}
+	return err
 }
 
 // SendVoiceAssistantRequest asks Home Assistant to start or stop a voice pipeline.

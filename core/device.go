@@ -91,16 +91,17 @@ func loadDevice(path string, s *core) (*deviceGateway, error) {
 func (d *deviceGateway) online() bool {
 	return d != nil && d.lastSeen.Load() > 0 && time.Since(time.Unix(0, d.lastSeen.Load())) < 35*time.Second
 }
-func (d *deviceGateway) info() map[string]any {
+func (d *deviceGateway) info(voice voiceEngine) map[string]any {
 	if d == nil {
 		return map[string]any{"configured": false, "online": false}
 	}
 	cfg := d.snapshot()
 	n := d.lastSeen.Load()
 	v := map[string]any{"configured": true, "online": d.online(), "id": cfg.ID, "provider": cfg.Provider, "timezone": cfg.Timezone}
-	v["capabilities"] = deviceCapabilities(cfg)
+	v["capabilities"] = deviceCapabilities(cfg, voice)
 	if t := d.telemetryStore.latest(); t != nil {
 		v["telemetry"] = t
+		v["say_volume_supported"] = t.supportsSayVolume()
 	}
 	v["turns_started"] = d.turnCount.Load()
 	v["turns_completed"] = d.turnOK.Load()
@@ -150,7 +151,7 @@ func (d *deviceGateway) handler(s *core, admin http.Handler) http.Handler {
 		}
 		if r.Method == "GET" && path == "/device/v1/capabilities" {
 			d.lastSeen.Store(time.Now().UnixNano())
-			respond(w, 200, deviceCapabilities(cfg))
+			respond(w, 200, deviceCapabilities(cfg, s.voice))
 			return
 		}
 		if r.Method == "POST" && path == "/device/v1/turn-stream" {
@@ -178,7 +179,7 @@ func (d *deviceGateway) handler(s *core, admin http.Handler) http.Handler {
 				return
 			}
 			d.lastSeen.Store(time.Now().UnixNano())
-			respond(w, 200, map[string]any{"status": "ready", "id": cfg.ID, "version": version, "provider": cfg.Provider, "timezone": cfg.Timezone, "alarm_tone": normalizedStationAlarmTone(cfg.AlarmTone), "server_time": time.Now().UTC().Format(time.RFC3339Nano)})
+			respond(w, 200, map[string]any{"status": "ready", "id": cfg.ID, "version": version, "provider": cfg.Provider, "timezone": cfg.Timezone, "alarm_tone": normalizedStationAlarmTone(cfg.AlarmTone), "log_level": configuredStationLogLevel(), "wake_diagnostics": true, "server_time": time.Now().UTC().Format(time.RFC3339Nano)})
 			return
 		}
 		var target string
@@ -241,6 +242,13 @@ func (d *deviceGateway) handler(s *core, admin http.Handler) http.Handler {
 			r.ContentLength = int64(len(b))
 			target = "/v1/chat"
 		case method == "POST" && path == "/device/v1/voice":
+			execute, ok := voiceWAVExecute(w, r)
+			if !ok {
+				return
+			}
+			if execute {
+				query.Set("execute", "true")
+			}
 			target = "/v1/voice"
 			query.Set("provider", cfg.Provider)
 			query.Set("model", cfg.Model)

@@ -11,31 +11,44 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"yagpt-client/internal/spotter"
 )
 
 const (
-	wakeBlockIn   = 480 // 10 ms of 48 kHz PDM input
-	wakeBlockOut  = 160 // 10 ms of 16 kHz mono
-	wakePreRoll   = 30  // 300 ms before speech onset
-	wakeSilence   = 30  // 300 ms trailing silence ends an utterance
-	wakeMaxUtt    = 48000
-	wakeMaxFu     = 16000 * 6
-	wakeFollowSec = 6 * time.Second
+	wakeBlockIn  = 480 // 10 ms of 48 kHz PDM input
+	wakeBlockOut = 160 // 10 ms of 16 kHz mono
+	wakePreRoll  = 30  // 300 ms before speech onset
+	wakeSilence  = 30  // 300 ms trailing silence ends an utterance
+	wakeMaxUtt   = 48000
+	wakeMaxFu    = 16000 * 6
 )
 
-func (c *client) wakeCheck(ctx context.Context, wav []byte) (string, string, error) {
-	raw, _, e := c.requestFull(ctx, "POST", "/wake-check", "audio/wav", wav, 4096)
+type wakeMatch struct {
+	Text        string `json:"text"`
+	Kind        string `json:"kind"`
+	HasQuestion *bool  `json:"has_question"`
+}
+
+func (c *client) wakeCheck(ctx context.Context, wav []byte, ringing bool) (wakeMatch, error) {
+	mode := "idle"
+	if ringing {
+		mode = "ring"
+	}
+	raw, _, e := c.requestFull(ctx, "POST", "/wake-check?mode="+mode, "audio/wav", wav, 4096)
 	if e != nil {
-		return "", "", e
+		return wakeMatch{}, e
 	}
-	var out struct {
-		Text string `json:"text"`
-		Kind string `json:"kind"`
-	}
+	var out wakeMatch
 	if json.Unmarshal(raw, &out) != nil {
-		return "", "", errors.New("invalid wake response")
+		return wakeMatch{}, errors.New("invalid wake response")
 	}
-	return out.Text, out.Kind, nil
+	switch out.Kind {
+	case "", "gemini", "gpt", "cancel", "stop", "snooze", "resume":
+		return out, nil
+	default:
+		return wakeMatch{}, errors.New("invalid wake kind")
+	}
 }
 
 func (c *client) speechCheck(ctx context.Context, wav []byte) (string, error) {
@@ -67,7 +80,8 @@ func wakeFollowSpeechOK(ctx context.Context, c *client, wav []byte) bool {
 	defer cancel()
 	text, e := c.speechCheck(cctx, wav)
 	if e != nil {
-		return true
+		logWarnf("wake follow-up check unavailable")
+		return ctx.Err() == nil
 	}
 	n := wakeLetters(text)
 	if len([]rune(n)) < 2 {
@@ -76,13 +90,13 @@ func wakeFollowSpeechOK(ctx context.Context, c *client, wav []byte) bool {
 	}
 	for _, bad := range []string{"субтитр", "корректор", "редактор", "телефонныйзвонок", "аплодисмент"} {
 		if strings.Contains(n, bad) {
-			logDebugf("wake follow-up ignored: %q", text)
+			logDebugf("wake follow-up ignored: background")
 			return false
 		}
 	}
 	switch n {
-	case "музыка", "музыкамузыка", "спокойнаямузыка", "музыкамузыкамузыка":
-		logDebugf("wake follow-up ignored: %q", text)
+	case "стоп", "отмена", "cancel", "stop", "музыка", "музыкамузыка", "спокойнаямузыка", "музыкамузыкамузыка":
+		logDebugf("wake follow-up ignored: background")
 		return false
 	}
 	return true
@@ -137,365 +151,343 @@ func wakeHasExtraSpeech(text string) bool {
 	return i < len(parts)
 }
 
-func wakeBlocked(stateDir string) bool {
-	return quasarRunning() || !micEnabled() || (!audioIdle() && !alarmActive(stateDir))
+func wakeBlockReason(stateDir string) string {
+	switch {
+	case quasarRunning():
+		return "native_owner"
+	case !micEnabled():
+		return "mic_unavailable"
+	case !audioIdle() && !alarmActive(stateDir):
+		return "audio_busy"
+	default:
+		return ""
+	}
 }
 
-// runWakeServerWorker captures the PDM microphone, selects the loudest lane,
-// downsamples to 16 kHz mono, trims utterances with a simple VAD and sends
-// only those short fragments to Core for Vosk keyword recognition. Audio is
-// never stored; the recognizer returns a keyword text and kind.
-func runWakeServerWorker(parent context.Context, c *client) error {
-	engine := ""
-	var convStart time.Time
-	turns := 0
-	for parent.Err() == nil {
-		next, e := captureWorker(parent, c, engine)
-		if e != nil {
-			return e
+type wakeRequest struct {
+	kind   string
+	wav    []byte
+	follow bool
+}
+
+type wakeInput struct {
+	local   *spotter.Detector
+	ringing bool
+	allowed func() bool
+	// Recheck hardware synchronously at handoff, even between guard ticks.
+	confirm     func() bool
+	stopCapture context.CancelFunc
+}
+
+func (c *client) runWakeServerWorker(parent context.Context, local *spotter.Detector) error {
+	// Guard also runs during ASR and the turn, when no microphone frames arrive.
+	ctx, cancel, err := muteGuard(parent, func() bool { return micEnabled() && !quasarRunning() })
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	ringing := alarmActive(c.cfg.StateDir)
+	recCtx, stop := context.WithCancel(ctx)
+	defer stop()
+	rec := exec.CommandContext(recCtx, "/usr/bin/arecord", "-q", "-D", "default", "-t", "raw", "-f", "S16_LE", "-r", "48000", "-c", "6")
+	raw, err := rec.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	if err = rec.Start(); err != nil {
+		return errors.New("wake capture unavailable")
+	}
+	if local == nil {
+		c.wake.listener("server")
+	} else {
+		c.wake.listener("local_go")
+	}
+	input := wakeInput{
+		local: local, ringing: ringing, stopCapture: stop,
+		allowed: func() bool {
+			return alarmActive(c.cfg.StateDir) == ringing && (ringing || audioIdle())
+		},
+		confirm: func() bool { return micEnabled() && !quasarRunning() },
+	}
+	req, err := c.readWake(ctx, raw, input)
+	// Do not hold ALSA open while waiting for the response or playing it.
+	stop()
+	_ = rec.Wait()
+	if err != nil {
+		return err
+	}
+	if req.kind == "" {
+		return nil
+	}
+	defer clear(req.wav)
+	if ctx.Err() != nil || wakeBlockReason(c.cfg.StateDir) != "" || alarmActive(c.cfg.StateDir) {
+		return nil
+	}
+	c.wake.listener("processing")
+	if req.follow && !wakeFollowSpeechOK(ctx, c, req.wav) {
+		c.wake.event("filtered")
+		return nil
+	}
+	if ctx.Err() == nil && wakeBlockReason(c.cfg.StateDir) == "" && !alarmActive(c.cfg.StateDir) {
+		if wakeTurn(ctx, c, req.wav, req.kind) {
+			c.wake.event("played")
+		} else {
+			c.wake.event("turn_failed")
 		}
-		if next == "" {
-			return nil
-		}
-		if convStart.IsZero() {
-			convStart = time.Now()
-		}
-		turns++
-		// Cap a continuous conversation: silence stops it earlier, but a noisy
-		// room must not keep the microphone listening indefinitely.
-		if turns > 4 || time.Since(convStart) > 60*time.Second {
-			return nil
-		}
-		engine = next
 	}
 	return nil
 }
 
-func captureWorker(parent context.Context, c *client, startEngine string) (string, error) {
-	ctx, cancel := context.WithCancel(parent)
-	defer cancel()
-	rec := exec.CommandContext(ctx, "/usr/bin/arecord", "-q", "-D", "default", "-t", "raw", "-f", "S16_LE", "-r", "48000", "-c", "6")
-	raw, e := rec.StdoutPipe()
-	if e != nil {
-		return "", e
+// readWake returns at most one question. It never opens a new listening
+// window after a reply. Idle VAD packets stay in memory on a local model.
+func (c *client) readWake(ctx context.Context, raw io.Reader, src wakeInput) (wakeRequest, error) {
+	var empty wakeRequest
+	var mixer wakeMixer
+	next := func() (wakeFrame, error) { return mixer.read(raw) }
+	// The local detector never blocks on a remote wake check. Read directly
+	// there, and for offline readers that cannot safely be interrupted.
+	if live, ok := raw.(io.ReadCloser); ok && src.local == nil {
+		var stop func()
+		next, stop = bufferedWake(ctx, live, next)
+		defer stop()
 	}
-	if e = rec.Start(); e != nil {
-		return "", errors.New("wake capture unavailable")
+	var seg wakeSegment
+	defer seg.reset()
+	if src.local != nil {
+		src.local.Reset()
+		defer src.local.Reset()
 	}
-	defer func() { cancel(); _ = rec.Wait() }()
-
-	in := make([]byte, wakeBlockIn*6*2)
-	out := make([]int16, wakeBlockOut)
-	var energy [4]uint64
-	chosen, candidate, streak := 0, 0, 0
-
-	pre := make([][]int16, 0, wakePreRoll)
-	var utt []int16
-	speaking := false
-	silence := 0
-
-	followup := false
-	followupKind := ""
-	var followupDeadline time.Time
-	var fu []int16
-	fuSpeech, fuSilence := 0, 0
-
-	// Only a wake word starts a new turn; after a reply the station must not keep listening.
-	convMode := false
-	convKind := startEngine
-	convDeadline := time.Now().Add(6 * time.Second)
-	var conv []int16
-	convSpeech, convSilence := 0, 0
-	var listenPhase *wakePhase
-	stopListen := func() {
-		if listenPhase != nil {
-			listenPhase.stop()
-			listenPhase = nil
+	var listen *wakePhase
+	defer func() { listen.stop() }()
+	var deadline time.Time
+	var questionKind string
+	var separate bool
+	var heard string
+	afterName := 0
+	quietLeft := 0
+	canDispatch := func() bool {
+		return ctx.Err() == nil && src.allowed() && (src.confirm == nil || src.confirm())
+	}
+	question := func() wakeRequest {
+		if separate && seg.voiced < 12 {
+			c.wake.event("no_question")
+			return empty
 		}
+		if !canDispatch() {
+			return empty
+		}
+		logInfof("wake question: kind=%s ms=%d separate=%t", questionKind, len(seg.pcm)/16, separate)
+		return wakeRequest{kind: questionKind, wav: wavFromPCM16k(seg.pcm), follow: separate}
 	}
-	defer stopListen()
-	if convMode {
-		listenPhase = startWakePhase(ctx, "LISTENING")
-	}
-
-	reset := func() {
-		pre = pre[:0]
-		utt = nil
-		speaking = false
-		silence = 0
-		followup = false
-		fu = nil
-		fuSpeech, fuSilence = 0, 0
-		conv = nil
-		convSpeech, convSilence = 0, 0
-	}
-
 	for {
-		if _, e := io.ReadFull(raw, in); e != nil {
-			return "", errors.New("wake capture stopped")
+		frame, err := next()
+		if ctx.Err() != nil || !src.allowed() {
+			return empty, nil
 		}
-		if wakeBlocked(c.cfg.StateDir) {
-			reset()
-			continue
+		// The watchdog may have closed the pipe mid-word. Keep the bounded
+		// question already spoken, but never send silence or a cancelled turn.
+		if errors.Is(err, context.DeadlineExceeded) {
+			return empty, err // stale backlog, not the capture watchdog
 		}
-		for ch := 0; ch < 4; ch++ {
-			var sum uint64
-			for j := 0; j < wakeBlockIn; j++ {
-				v := int16(binary.LittleEndian.Uint16(in[(j*6+ch)*2:]))
-				sum += uint64(int64(v) * int64(v))
-			}
-			energy[ch] = (energy[ch]*9 + sum) / 10
+		if questionKind != "" && (!frame.at.Before(deadline) || err != nil && !time.Now().Before(deadline)) {
+			return question(), nil
 		}
-		top := chosen
-		for ch := 0; ch < 4; ch++ {
-			if energy[ch] > energy[top] {
-				top = ch
-			}
+		if err != nil {
+			return empty, errors.New("wake capture stopped")
 		}
-		if top != chosen && energy[top] > energy[chosen]+energy[chosen]/2 {
-			if top == candidate {
-				streak++
-			} else {
-				candidate, streak = top, 1
-			}
-			if streak >= 10 {
-				chosen, streak = top, 0
-			}
-		} else {
-			streak = 0
-		}
-		var peak int
-		var absSum int
-		for j := 0; j < wakeBlockOut; j++ {
-			var s int32
-			for i := 0; i < 3; i++ {
-				s += int32(int16(binary.LittleEndian.Uint16(in[(j*3+i)*6*2+chosen*2:])))
-			}
-			v := int16(s / 3)
-			out[j] = v
-			a := int(v)
-			if a < 0 {
-				a = -a
-			}
-			absSum += a
-			if a > peak {
-				peak = a
-			}
-		}
-		speech := absSum/wakeBlockOut > 60 && peak > 200
-
-		if convMode {
-			if convSpeech == 0 {
-				if !speech {
-					block := make([]int16, wakeBlockOut)
-					copy(block, out)
-					pre = append(pre, block)
-					if len(pre) > wakePreRoll {
-						pre = pre[1:]
-					}
-					if time.Now().After(convDeadline) {
-						return "", nil
-					}
-					continue
-				}
-				for _, b := range pre {
-					conv = append(conv, b...)
-				}
-				pre = pre[:0]
-			}
-			conv = append(conv, out...)
+		speech := frame.speech
+		// A rejected three-second prefix does not end continuous speech.
+		// Keep only silence for pre-roll until the next real boundary.
+		if quietLeft > 0 {
 			if speech {
-				convSpeech++
-				convSilence = 0
-			} else {
-				convSilence++
-			}
-			if (convSpeech >= 12 && convSilence >= 45) || time.Now().After(convDeadline) || len(conv) >= wakeMaxFu {
-				if convSpeech >= 12 {
-					stopListen()
-					wav := wavFromPCM16k(conv)
-					logInfof("wake conversation question: kind=%s ms=%d", convKind, len(conv)*1000/16000)
-					if !wakeFollowSpeechOK(ctx, c, wav) {
-						conv = nil
-						convSpeech, convSilence = 0, 0
-						pre = pre[:0]
-						convDeadline = time.Now().Add(3 * time.Second)
-						listenPhase = startWakePhase(ctx, "LISTENING")
-						continue
-					}
-					if !wakeTurn(ctx, c, wav, convKind) {
-						return "", nil
-					}
-					return convKind, nil
-				}
-				return "", nil
-			}
-			continue
-		}
-
-		if followup {
-			if fuSpeech == 0 && !speech {
-				block := make([]int16, wakeBlockOut)
-				copy(block, out)
-				pre = append(pre, block)
-				if len(pre) > wakePreRoll {
-					pre = pre[1:]
-				}
-				if time.Now().After(followupDeadline) {
-					return "", nil
-				}
+				quietLeft = wakeSilence
 				continue
 			}
-			if fuSpeech == 0 {
-				for _, b := range pre {
-					fu = append(fu, b...)
-				}
-				pre = pre[:0]
+			quietLeft--
+		}
+		// Limit an already activated question separately from the short wake
+		// snippet. A stalled reader also has a wall-clock watchdog below.
+		added, done := seg.add(frame.pcm[:], speech, questionKind != "" || heard != "" && afterName >= 20)
+		if questionKind != "" {
+			// A continuation keeps the original 300 ms phrase boundary, even
+			// when the pause straddles the three-second recognition cutoff.
+			if !done && (separate || seg.quiet < wakeSilence) {
+				continue
 			}
-			fu = append(fu, out...)
-			if speech {
-				fuSpeech++
-				fuSilence = 0
+			if separate && seg.voiced < 12 {
+				seg.reset()
+				continue
+			}
+			return question(), nil
+		}
+		if src.local != nil && len(added) > 0 {
+			// Latch the opening name. A later word in the request (e.g.
+			// "пауза") must not replace the chosen assistant.
+			if heard != "" {
+				if speech {
+					afterName++
+				}
 			} else {
-				fuSilence++
-			}
-			if (fuSpeech >= 12 && fuSilence >= 45) || time.Now().After(followupDeadline) || len(fu) >= wakeMaxFu {
-				if fuSpeech >= 12 {
-					stopListen()
-					wav := wavFromPCM16k(fu)
-					logInfof("wake question: kind=%s ms=%d", followupKind, len(fu)*1000/16000)
-					if !wakeFollowSpeechOK(ctx, c, wav) {
-						fu = nil
-						fuSpeech, fuSilence = 0, 0
-						pre = pre[:0]
-						followupDeadline = time.Now().Add(3 * time.Second)
-						listenPhase = startWakePhase(ctx, "LISTENING")
-						continue
-					}
-					if !wakeTurn(ctx, c, wav, followupKind) {
-						return "", nil
-					}
-					return "", nil
+				src.local.Push(added)
+				hit := src.local.Result()
+				if !src.ringing && seg.inNameWindow() && (hit.Kind == "gemini" || hit.Kind == "gpt") {
+					heard = hit.Kind
+					listen = startWakePhase(ctx, "LISTENING")
 				}
-				followup = false
-				fu = nil
-				fuSpeech, fuSilence = 0, 0
-				stopListen()
+				if src.ringing && (hit.Kind == "stop" || hit.Kind == "snooze") {
+					done = true
+				}
 			}
+		}
+		if !done {
 			continue
 		}
-
-		if !speaking {
-			block := make([]int16, wakeBlockOut)
-			copy(block, out)
-			pre = append(pre, block)
-			if len(pre) > wakePreRoll {
-				pre = pre[1:]
+		ms := len(seg.pcm) / 16
+		var match wakeMatch
+		if src.local != nil {
+			hit := src.local.Result()
+			match.Kind = hit.Kind
+			if match.Kind == "gemini" || match.Kind == "gpt" {
+				match.Kind = heard // empty if a name first appeared too late
 			}
-			if speech {
-				speaking = true
-				silence = 0
-				for _, b := range pre {
-					utt = append(utt, b...)
-				}
-				pre = pre[:0]
-			}
-			continue
-		}
-
-		utt = append(utt, out...)
-		if speech {
-			silence = 0
+			logDebugf("wake local: class=%d score=%.4f threshold=%.4f ms=%d", hit.Class, hit.Score, hit.Threshold, ms)
+			src.local.Reset()
 		} else {
-			silence++
-		}
-		if silence < wakeSilence && len(utt) < wakeMaxUtt {
-			continue
-		}
-		wav := wavFromPCM16k(utt)
-		ms := len(utt) * 1000 / 16000
-		utt = nil
-		speaking = false
-		silence = 0
-		if ms < 200 {
-			continue
-		}
-		cctx, ccancel := context.WithTimeout(ctx, 8*time.Second)
-		text, kind, e := c.wakeCheck(cctx, wav)
-		ccancel()
-		if e != nil {
-			logWarnf("wake asr failed: %v", e)
-			continue
-		}
-		if kind == "" {
-			if text != "" {
-				logDebugf("wake asr ignored: %q", text)
+			if !canDispatch() {
+				return empty, nil
 			}
-			continue
-		}
-		logInfof("wake asr text=%q kind=%s ms=%d", text, kind, ms)
-		if kind == "cancel" {
-			// "стоп" without "будильник/таймер" stops the dialog/listening, never an alarm.
-			logInfof("wake command: cancel (dialog stopped)")
-			followup = false
-			fu = nil
-			fuSpeech, fuSilence = 0, 0
-			conv = nil
-			convSpeech, convSilence = 0, 0
-			stopListen()
-			continue
-		}
-		if kind == "stop" && !alarmActive(c.cfg.StateDir) {
-			// TFLite command spotter maps its stop class to "stop"; without a ringing
-			// alarm/timer it means stopping the dialog/listening, not an alarm.
-			logInfof("wake command: cancel (dialog stopped)")
-			followup = false
-			fu = nil
-			fuSpeech, fuSilence = 0, 0
-			conv = nil
-			convSpeech, convSilence = 0, 0
-			stopListen()
-			continue
-		}
-		if kind != "stop" && kind != "snooze" && kind != "resume" {
-			stopListen()
-			listenPhase = startWakePhase(ctx, "LISTENING")
-		}
-		if kind == "stop" || kind == "snooze" || kind == "resume" {
-			logInfof("wake command: %s", kind)
-			if alarmActive(c.cfg.StateDir) {
-				_ = atomicWrite(filepath.Join(c.cfg.StateDir, "alarm-command"), []byte(kind+"\n"))
-			} else {
-				logDebugf("wake command: %s ignored (no active alarm/timer)", kind)
+			wav := wavFromPCM16k(seg.pcm)
+			checkCtx, cancel := context.WithTimeout(ctx, wakeCheckTimeout)
+			var err error
+			match, err = c.wakeCheck(checkCtx, wav, src.ringing)
+			cancel()
+			clear(wav)
+			if err != nil && ctx.Err() == nil {
+				c.wake.event("recognizer_failed")
+				logWarnf("wake asr failed: %v", err)
 			}
+		}
+		if !canDispatch() {
+			return empty, nil
+		}
+		kind := match.Kind
+		// An unverified keyword (local Go or server classifier) is not
+		// a multi-word Vosk command. During a ring VAD also hears the
+		// speaker: never require a quiet gap for stop or snooze there.
+		if !src.ringing && match.Text == "" && (kind == "snooze" || kind == "resume") && !seg.shortCommand() {
+			kind = ""
+		}
+		if kind != "" {
+			logInfof("wake detected: kind=%s ms=%d", kind, ms)
+		}
+		if src.ringing || (kind != "gemini" && kind != "gpt") {
+			// During a ring a name can never authorize a provider request.
+			if cmd := wakeCommand(c.cfg.StateDir, kind, src.ringing); cmd != "" {
+				if err := atomicWrite(filepath.Join(c.cfg.StateDir, "alarm-command"), []byte(cmd+"\n")); err != nil {
+					return empty, errors.New("cannot queue alarm command")
+				}
+				c.wake.event("command")
+				logInfof("wake command: %s", cmd)
+				return empty, nil
+			}
+			if !src.ringing {
+				quietLeft = wakeSilence - seg.quiet
+			}
+			listen.stop()
+			listen = nil
+			heard, afterName = "", 0
+			seg.reset()
 			continue
 		}
-		// A longer utterance, or one where Vosk heard extra speech after the name,
-		// already contains the question.
-		if ms >= 2200 || (ms >= 1200 && wakeHasExtraSpeech(text)) || (text == "" && ms >= 1400) {
+		// Old classifiers supplied no timing. Keep their duration fallback
+		// only when there is no transcript or explicit timing decision.
+		direct := wakeHasExtraSpeech(match.Text) || (match.Text == "" && ms >= 1400)
+		if match.HasQuestion != nil {
+			direct = *match.HasQuestion
+		}
+		if src.local != nil {
+			// Do not treat a long pronunciation plus pre-roll and trailing silence
+			// as a question. Count new voiced frames after the name was detected.
+			direct = afterName >= 20
+		}
+		if direct && (src.local != nil || len(seg.pcm) < wakeMaxUtt || seg.quiet >= wakeSilence) {
 			logInfof("wake direct question: kind=%s ms=%d", kind, ms)
-			stopListen()
-			if !wakeTurn(ctx, c, wav, kind) {
-				return "", nil
-			}
-			return "", nil
+			return wakeRequest{kind: kind, wav: wavFromPCM16k(seg.pcm)}, nil
 		}
-		followup = true
-		followupKind = kind
-		followupDeadline = time.Now().Add(wakeFollowSec)
-		fu = nil
-		fuSpeech, fuSilence = 0, 0
+		if heard == "" {
+			listen = startWakePhase(ctx, "LISTENING")
+		}
+		c.wake.listener("listening")
+		// If the recognizer confirmed the beginning of a longer, continuous
+		// request, keep its prefix and drain the buffered tail just once.
+		// Only a standalone name starts a fresh six-second question window.
+		questionKind, separate = kind, !direct
+		if separate {
+			seg.reset()
+		}
+		remaining := time.Duration(wakeMaxFu-len(seg.pcm)) * time.Second / 16000
+		deadline = frame.at.Add(remaining)
+		watchdog := time.AfterFunc(time.Until(deadline), src.stopCapture)
+		defer watchdog.Stop()
 	}
 }
 
-func wakeServerLoop(parent context.Context, c *client) {
-	for parent.Err() == nil {
-		if wakeBlocked(c.cfg.StateDir) {
-			time.Sleep(time.Second)
-			continue
+func wakeCommand(dir, kind string, ringing bool) string {
+	if ringing {
+		if kind == "stop" || kind == "snooze" {
+			return kind
 		}
-		if e := runWakeServerWorker(parent, c); e != nil && parent.Err() == nil {
-			time.Sleep(2 * time.Second)
+		return ""
+	}
+	// "stop" by itself never deletes a running timer or a future alarm.
+	if kind != "snooze" && kind != "resume" {
+		return ""
+	}
+	cache := loadCache(filepath.Join(dir, "alarms-cache.json"))
+	if _, ok := timerTarget(cache, kind); !ok {
+		return ""
+	}
+	if kind == "snooze" {
+		return "pause"
+	}
+	return kind
+}
+
+func wakeServerLoop(parent context.Context, c *client) {
+	// This local choice precedes model loading and every automatic capture,
+	// including alarm keywords. It is not a hardware mute or a remote setting.
+	if c.cfg.DisableWake {
+		c.wake.listener("disabled")
+		return
+	}
+	var local *spotter.Detector
+	if c.cfg.LocalWakeModel != "" {
+		var err error
+		local, err = spotter.Load(c.cfg.LocalWakeModel)
+		if err != nil {
+			// Explicit local mode is a privacy boundary, not a server fallback.
+			c.wake.listener("model_error")
+			logErrorf("wake disabled: cannot load verified local model")
+			return
+		}
+		logInfof("wake: local Go spotter")
+	}
+	for parent.Err() == nil {
+		var delay time.Duration
+		if reason := wakeBlockReason(c.cfg.StateDir); reason != "" {
+			c.wake.listener(reason)
+			delay = time.Second
+		} else if err := c.runWakeServerWorker(parent, local); err != nil && parent.Err() == nil {
+			c.wake.listener("capture_error")
+			logWarnf("wake worker: %v", err)
+			delay = 2 * time.Second
+		}
+		if delay > 0 {
+			select {
+			case <-parent.Done():
+				return
+			case <-time.After(delay):
+			}
 		}
 	}
 }

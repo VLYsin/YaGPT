@@ -19,7 +19,7 @@ import (
 	"unicode/utf8"
 )
 
-const version = "0.22.0"
+const version = "0.23.0"
 
 // dataDir holds private runtime state; override for standalone/release runs.
 var dataDir = envOr("YAGPT_DATA_DIR", "/state")
@@ -137,9 +137,14 @@ func truncateRunes(s string, max int) string {
 }
 func providerOK(p string) bool { return p == "mock" || p == "chatgpt" || p == "gemini" }
 func (s *core) protected(next http.HandlerFunc) http.HandlerFunc {
+	return s.protectedBy(func() string { return s.token }, next)
+}
+
+func (s *core) protectedBy(expected func() string, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		ip := clientIP(r)
-		if subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+s.token)) != 1 {
+		token := expected()
+		if token == "" || subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+token)) != 1 {
+			ip := clientIP(r)
 			if s.limiter.blocked(ip) {
 				fail(w, 429, "too_many_attempts", "Too many failed attempts; retry later")
 				return
@@ -180,9 +185,9 @@ func (s *core) handler() http.Handler {
 	mux.Handle("GET /ui/", gzipStatic(http.StripPrefix("/ui/", http.FileServer(http.Dir(filepath.Join(s.assets, "ui"))))))
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/ui/", 302) })
 	mux.HandleFunc("GET /v1/status", s.protected(func(w http.ResponseWriter, r *http.Request) {
-		respond(w, 200, map[string]any{"status": "ready", "version": version, "busy": len(s.busy) > 0, "voice": voiceModeName(s.voice), "max_concurrent": 1, "voice_available": s.voiceReady(r.Context()), "client_connected": s.device.online()})
+		respond(w, 200, map[string]any{"status": "ready", "version": version, "busy": len(s.busy) > 0, "voice": voiceModeName(s.voice), "max_concurrent": 1, "voice_available": s.voiceReady(r.Context()), "client_connected": s.device.online(), "tts": ttsStatus(r.Context())})
 	}))
-	mux.HandleFunc("GET /v1/devices", s.protected(func(w http.ResponseWriter, r *http.Request) { respond(w, 200, s.device.info()) }))
+	mux.HandleFunc("GET /v1/devices", s.protected(func(w http.ResponseWriter, r *http.Request) { respond(w, 200, s.device.info(s.voice)) }))
 	mux.HandleFunc("GET /v1/providers", s.protected(func(w http.ResponseWriter, r *http.Request) { respond(w, 200, s.listProviders()) }))
 	mux.HandleFunc("GET /v1/models", s.protected(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Query().Get("provider")
@@ -278,17 +283,23 @@ func (s *core) handler() http.Handler {
 		return b, true
 	}
 	mux.HandleFunc("POST /v1/stt", s.protected(func(w http.ResponseWriter, r *http.Request) {
-		fail(w, 410, "voice_disabled", "Локальное распознавание отключено; используется ChatGPT Voice через мост")
+		fail(w, 410, "voice_disabled", "Отдельная расшифровка речи отключена. Для голосового ответа используйте /v1/voice или /device/v1/turn.")
 	}))
 	mux.HandleFunc("POST /v1/tts", s.protected(s.ttsHandler))
-	mux.HandleFunc("POST /v1/announce", s.protected(s.announceHandler))
+	announce := func(w http.ResponseWriter, r *http.Request) { s.announceHandler(mux, w, r) }
+	mux.HandleFunc("POST /v1/announce", s.protected(announce))
+	mux.HandleFunc("POST /v1/ha/announce", s.protectedBy(s.haAnnouncementToken, announce))
 	mux.HandleFunc("POST /v1/voice", s.protected(func(w http.ResponseWriter, r *http.Request) {
 		s.work(w, r, func(ctx context.Context) {
 			b, ok := audio(w, r)
 			if !ok {
 				return
 			}
-			reply, e := s.exchangeVoice(ctx, b, s.handler())
+			execute, ok := voiceWAVExecute(w, r)
+			if !ok {
+				return
+			}
+			reply, e := s.exchangeVoiceEngine(ctx, b, mux, "", execute)
 			if e != nil {
 				voiceFailure(w, e)
 				return
@@ -404,11 +415,11 @@ func run() error {
 	if deviceSrv != nil {
 		go func() {
 			if err := deviceSrv.Serve(deviceLn); err != nil && !errors.Is(err, http.ErrServerClosed) {
-				log.Print("device TLS listener stopped")
+				logErrorf("device TLS listener stopped")
 				stop()
 			}
 		}()
-		log.Print("device TLS listener ready")
+		logInfof("device TLS listener ready")
 	}
 	// Propagate shutdown into active ASR/TTS subprocesses and outbound HTTP.
 	srv.BaseContext = func(net.Listener) context.Context { return ctx }

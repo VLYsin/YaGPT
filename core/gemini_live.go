@@ -77,19 +77,25 @@ func (g *geminiVoice) Ready(context.Context) bool {
 	return e == nil
 }
 
+// Shared by the voice turn, announcement and setup-only probe. No user
+// instructions or tool declarations belong in the audio format.
+func (g *geminiVoice) audioGenerationConfig() map[string]any {
+	return map[string]any{
+		"responseModalities": []string{"AUDIO"},
+		"speechConfig": map[string]any{
+			"languageCode": "ru-RU",
+			"voiceConfig": map[string]any{
+				"prebuiltVoiceConfig": map[string]any{"voiceName": g.voice},
+			},
+		},
+	}
+}
+
 func (g *geminiVoice) setupPayload() map[string]any {
 	return map[string]any{
 		"setup": map[string]any{
-			"model": "models/" + g.model,
-			"generationConfig": map[string]any{
-				"responseModalities": []string{"AUDIO"},
-				"speechConfig": map[string]any{
-					"languageCode": "ru-RU",
-					"voiceConfig": map[string]any{
-						"prebuiltVoiceConfig": map[string]any{"voiceName": g.voice},
-					},
-				},
-			},
+			"model":            "models/" + g.model,
+			"generationConfig": g.audioGenerationConfig(),
 			"systemInstruction": map[string]any{
 				"parts": []map[string]any{{"text": g.instructions + "\n" + voiceTimeNote()}},
 			},
@@ -273,7 +279,7 @@ func geminiWaitEnv(name string, def time.Duration) time.Duration {
 }
 
 func geminiRetryable(err error) bool {
-	if err == nil || errors.Is(err, errGeminiNotConfigured) {
+	if err == nil || errors.Is(err, errGeminiNotConfigured) || errors.Is(err, errWav) {
 		return false
 	}
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
@@ -283,13 +289,26 @@ func geminiRetryable(err error) bool {
 }
 
 func (g *geminiVoice) ExchangeWithTools(ctx context.Context, wav []byte, tool voiceToolFunc) ([]byte, error) {
+	// A tool can commit before the websocket or its response is lost.
+	// Retrying that audio (even on another model) could repeat the action.
+	invoked := false
+	if run := tool; run != nil {
+		tool = func(tc context.Context, name string, args map[string]any) (map[string]any, error) {
+			invoked = true
+			return run(tc, name, args)
+		}
+	}
 	out, err := g.exchangeOnce(ctx, wav, tool)
+	if err != nil && invoked {
+		logWarnf("gemini: reply failed after tool call; exchange not retried")
+		return nil, err
+	}
 	if err != nil && ctx.Err() == nil && geminiRetryable(err) {
 		next := g.model
 		if fb := geminiFallbackModel(); fb != "" && fb != next {
 			next = fb
 		}
-		logWarnf("gemini: retrying exchange after error (%v) model=%s", err, next)
+		logWarnf("gemini: retrying exchange reason=%s model=%s", voiceFailureLabel(err, nil), next)
 		g2 := *g
 		g2.model = next
 		return g2.exchangeOnce(ctx, wav, tool)
@@ -317,12 +336,12 @@ func (g *geminiVoice) exchangeOnce(ctx context.Context, wav []byte, tool voiceTo
 	q := u.Query()
 	q.Set("key", key)
 	u.RawQuery = q.Encode()
-	conn, _, e := websocket.Dial(ctx, u.String(), nil)
+	conn, response, e := websocket.Dial(ctx, u.String(), nil)
 	if e != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		logWarnf("gemini: dial failed: %s", sanitizeVoiceText(e.Error()))
+		logWarnf("gemini: dial failed: %s", voiceFailureLabel(e, response))
 		return nil, errors.New("gemini websocket dial failed")
 	}
 	logDebugf("gemini: ws connected model=%s voice=%s", g.model, g.voice)
@@ -336,11 +355,18 @@ func (g *geminiVoice) exchangeOnce(ctx context.Context, wav []byte, tool voiceTo
 		}
 		return conn.Write(ctx, websocket.MessageText, b)
 	}
-	if e = send(g.setupPayload()); e != nil {
+	setup := g.setupPayload()
+	if tool == nil {
+		// In preview there is no authority to operate the station.
+		cfg := setup["setup"].(map[string]any)
+		delete(cfg, "tools")
+		cfg["systemInstruction"] = map[string]any{"parts": []map[string]string{{"text": "Отвечай кратко по-русски. Режим предварительного просмотра: инструменты недоступны. Не сообщай о выполнении действий."}}}
+	}
+	if e = send(setup); e != nil {
 		return nil, errors.New("gemini setup failed")
 	}
 	if e = g.waitSetup(ctx, conn); e != nil {
-		logWarnf("gemini: setup failed: %v", e)
+		logWarnf("gemini: setup failed: %s", voiceFailureLabel(e, nil))
 		return nil, e
 	}
 	logDebugf("gemini: setup complete model=%s ms=%d", g.model, time.Since(start).Milliseconds())
@@ -367,6 +393,7 @@ func (g *geminiVoice) exchangeOnce(ctx context.Context, wav []byte, tool voiceTo
 	logDebugf("gemini: audio sent bytes=%d ms=%d", len(pcm), time.Since(start).Milliseconds())
 
 	var out []byte
+	var calls geminiToolCalls
 	afterTool := false
 	firstEvent := true
 	firstAudio := false
@@ -379,7 +406,7 @@ func (g *geminiVoice) exchangeOnce(ctx context.Context, wav []byte, tool voiceTo
 		typ, msg, e := conn.Read(readCtx)
 		cancelRead()
 		if e != nil {
-			logWarnf("gemini: exchange ended after %d ms: %s", time.Since(start).Milliseconds(), sanitizeVoiceText(e.Error()))
+			logWarnf("gemini: exchange ended after %d ms: %s", time.Since(start).Milliseconds(), voiceFailureLabel(e, nil))
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
@@ -415,7 +442,7 @@ func (g *geminiVoice) exchangeOnce(ctx context.Context, wav []byte, tool voiceTo
 			continue
 		}
 		if ev.Error != nil {
-			logWarnf("gemini live error: code=%d status=%q", ev.Error.Code, sanitizeVoiceText(ev.Error.Status))
+			logWarnf("gemini live error: code=%d status=%q", ev.Error.Code, voiceProviderCode(ev.Error.Status))
 			if ev.Error.Code == 401 || ev.Error.Code == 403 || strings.Contains(strings.ToLower(ev.Error.Message), "api key") {
 				return nil, errGeminiNotConfigured
 			}
@@ -431,20 +458,14 @@ func (g *geminiVoice) exchangeOnce(ctx context.Context, wav []byte, tool voiceTo
 			} "json:\"toolCall\""
 		}
 		if json.Unmarshal(msg, &tc) == nil && tc.ToolCall != nil && len(tc.ToolCall.FunctionCalls) > 0 {
+			if len(tc.ToolCall.FunctionCalls) > maxGeminiCalls {
+				return nil, errors.New("too many Gemini tool calls")
+			}
 			responses := make([]map[string]any, 0, len(tc.ToolCall.FunctionCalls))
 			for _, call := range tc.ToolCall.FunctionCalls {
-				result := map[string]any{"ok": false, "error": "tools_unavailable"}
-				if tool != nil && call.Name != "" {
-					res, err := tool(ctx, call.Name, call.Args)
-					if err != nil {
-						result = map[string]any{"ok": false, "error": "tool_failed"}
-					} else if res != nil {
-						result = res
-					}
-				}
-				item := map[string]any{"name": call.Name, "response": result}
-				if call.ID != "" {
-					item["id"] = call.ID
+				item, err := calls.response(ctx, tool, call.ID, call.Name, call.Args)
+				if err != nil {
+					return nil, err
 				}
 				responses = append(responses, item)
 			}
@@ -492,6 +513,21 @@ func (g *geminiVoice) exchangeOnce(ctx context.Context, wav []byte, tool voiceTo
 	}
 }
 
+// A setup acknowledgement is an object (possibly empty), never a
+// truthy scalar, array or null. Both preview and live audio wait for it.
+type geminiSetupEvent struct {
+	SetupComplete json.RawMessage `json:"setupComplete"`
+	Error         *struct {
+		Code    int    `json:"code"`
+		Status  string `json:"status"`
+		Message string `json:"message"`
+	} `json:"error"`
+}
+
+func (e geminiSetupEvent) complete() bool {
+	return e.Error == nil && len(e.SetupComplete) > 0 && e.SetupComplete[0] == '{'
+}
+
 func (g *geminiVoice) waitSetup(ctx context.Context, conn *websocket.Conn) error {
 	setupCtx, cancel := context.WithTimeout(ctx, geminiWaitEnv("YAGPT_GEMINI_SETUP_TIMEOUT_MS", 6*time.Second))
 	defer cancel()
@@ -506,40 +542,21 @@ func (g *geminiVoice) waitSetup(ctx context.Context, conn *websocket.Conn) error
 		if typ != websocket.MessageText && typ != websocket.MessageBinary {
 			continue
 		}
-		var ev struct {
-			SetupComplete json.RawMessage `json:"setupComplete"`
-			Error         *struct {
-				Code   int    `json:"code"`
-				Status string `json:"status"`
-			} `json:"error"`
-		}
+		var ev geminiSetupEvent
 		if json.Unmarshal(msg, &ev) != nil {
 			continue
 		}
 		if ev.Error != nil {
-			logWarnf("gemini setup error: code=%d status=%q", ev.Error.Code, sanitizeVoiceText(ev.Error.Status))
+			logWarnf("gemini setup error: code=%d status=%q", ev.Error.Code, voiceProviderCode(ev.Error.Status))
 			if ev.Error.Code == 401 || ev.Error.Code == 403 {
 				return errGeminiNotConfigured
 			}
 			return errors.New("gemini setup error")
 		}
-		if len(ev.SetupComplete) > 0 {
+		if ev.complete() {
 			return nil
 		}
 	}
-}
-
-func sanitizeVoiceText(s string) string {
-	s = strings.Map(func(r rune) rune {
-		if r < 0x20 || r == 0x7f {
-			return ' '
-		}
-		return r
-	}, s)
-	if len(s) > 120 {
-		s = s[:120]
-	}
-	return s
 }
 
 func writeGeminiKey(path, key string) error {
@@ -584,6 +601,7 @@ func geminiStatus(g *geminiVoice, engine voiceEngine, ctx context.Context) map[s
 		"ready":        g.Ready(ctx),
 		"active":       voiceModeName(engine),
 		"model":        g.model,
+		"text_model":   geminiDefaultTextModel(),
 		"voice":        g.voice,
 		"key_file":     "state/secrets/gemini-api-key",
 		"local_speech": false,
@@ -658,16 +676,8 @@ func (g *geminiVoice) Synthesize(ctx context.Context, text string) ([]byte, erro
 	}
 	setup := map[string]any{
 		"setup": map[string]any{
-			"model": "models/" + g.model,
-			"generationConfig": map[string]any{
-				"responseModalities": []string{"AUDIO"},
-				"speechConfig": map[string]any{
-					"languageCode": "ru-RU",
-					"voiceConfig": map[string]any{
-						"prebuiltVoiceConfig": map[string]any{"voiceName": g.voice},
-					},
-				},
-			},
+			"model":            "models/" + g.model,
+			"generationConfig": g.audioGenerationConfig(),
 			"systemInstruction": map[string]any{
 				"parts": []map[string]any{{"text": "Ты озвучиваешь тексты объявлений. Произнеси текст пользователя дословно на языке оригинала, без пояснений и без своих добавлений."}},
 			},
@@ -721,7 +731,7 @@ func (g *geminiVoice) Synthesize(ctx context.Context, text string) ([]byte, erro
 			continue
 		}
 		if ev.Error != nil {
-			logWarnf("gemini tts error: code=%d status=%q", ev.Error.Code, sanitizeVoiceText(ev.Error.Status))
+			logWarnf("gemini tts error: code=%d status=%q", ev.Error.Code, voiceProviderCode(ev.Error.Status))
 			if ev.Error.Code == 401 || ev.Error.Code == 403 || strings.Contains(strings.ToLower(ev.Error.Message), "api key") {
 				return nil, errGeminiNotConfigured
 			}

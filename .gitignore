@@ -71,6 +71,8 @@ runtime/
 *.o
 *.out
 coverage.*
+# Go source files under vendor are not coverage reports.
+!coverage.go
 *.test
 
 # --- Медиа и локальные файлы ---

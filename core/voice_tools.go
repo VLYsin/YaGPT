@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -761,7 +762,7 @@ func (s *core) voiceTool(ctx context.Context, h http.Handler, name string, args 
 		} else if w0 := voiceArgString(args, "when"); w0 != "" {
 			whenArg = w0
 		}
-		logDebugf("weather tool: %s when=%q", name, whenArg)
+		logDebugf("weather tool: %s", name)
 		var w weatherResult
 		code := turnLocal(ctx, s, h, "GET", "/v1/weather", nil, &w)
 		switch code {
@@ -946,21 +947,36 @@ func (s *core) voiceTool(ctx context.Context, h http.Handler, name string, args 
 	}
 }
 
-func (s *core) exchangeVoice(ctx context.Context, wav []byte, h http.Handler) ([]byte, error) {
-	return s.exchangeVoiceEngine(ctx, wav, h, "")
+// Standalone WAV uploads (including the UI's diagnostic form) are previews
+// by default, just like /turn. Do not silently drop malformed query values.
+func voiceWAVExecute(w http.ResponseWriter, r *http.Request) (bool, bool) {
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	vals, present := q["execute"]
+	if err != nil || present && (len(vals) != 1 || (vals[0] != "true" && vals[0] != "false")) {
+		fail(w, 400, "invalid_voice_options", "Expected a single execute=true or execute=false")
+		return false, false
+	}
+	return q.Get("execute") == "true", true
 }
 
-func (s *core) exchangeVoiceEngine(ctx context.Context, wav []byte, h http.Handler, engine string) ([]byte, error) {
-	tool := func(tc context.Context, name string, args map[string]any) (map[string]any, error) {
-		res, err := s.voiceTool(tc, h, name, args)
-		if err != nil {
-			logWarnf("voice tool %s: error", name)
-		} else if ok, _ := res["ok"].(bool); ok {
-			logInfof("voice tool %s: ok", name)
-		} else {
-			logInfof("voice tool %s: failed", name)
+func (s *core) exchangeVoiceEngine(ctx context.Context, wav []byte, h http.Handler, engine string, execute bool) ([]byte, error) {
+	var tool voiceToolFunc
+	if execute {
+		tool = func(tc context.Context, name string, args map[string]any) (map[string]any, error) {
+			res, err := s.voiceTool(tc, h, name, args)
+			// A provider may send arbitrary text in an unknown function name.
+			if res["error"] == "unknown_tool" || res["error"] == "tools_unavailable" {
+				name = "unknown"
+			}
+			if err != nil {
+				logWarnf("voice tool %s: error", name)
+			} else if ok, _ := res["ok"].(bool); ok {
+				logInfof("voice tool %s: ok", name)
+			} else {
+				logInfof("voice tool %s: failed", name)
+			}
+			return res, err
 		}
-		return res, err
 	}
 	if engine != "" {
 		if er, ok := s.voice.(interface {

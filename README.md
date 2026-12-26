@@ -4,7 +4,7 @@
 >
 > ⚠️ **Статус: проект в разработке.** Проект активно дорабатывается: функции, API, конфигурация и поведение станции могут меняться, часть возможностей ещё не проверена на реальном оборудовании. Используйте на свой риск.
 
-**Language:** [English](#english) · [Русский](#russian)
+**Language:** [English](#english) · [Русский](#russian) · [Статус и результаты проверки](STATUS.md)
 
 <a id="english"></a>
 ## English
@@ -37,10 +37,10 @@ YaGPT turns a Yandex Station Mini 2 (model **YA00020**) into a private, self-hos
 - families that need simple voice control: alarms, timers, reminders, notes, weather, radio and smart-home devices.
 
 **What it solves**
-- **Own core instead of a cloud assistant**: voice dialogue through official APIs (Gemini Live, ChatGPT Voice / OpenAI Realtime) or a local mock, with selectable models and quota checks.
+- **Own core instead of a cloud assistant**: voice dialogue through official APIs (Gemini Live, ChatGPT Voice / OpenAI Realtime) or a local mock, with selectable models and a manual [Gemini Live connection check](core/docs/gemini-live.md).
 - **Control and privacy**: the station talks to the core over HTTPS with its own certificate and device token; the admin UI/API listens only on localhost; keys, state and logs stay local and are not part of the repository.
 - **Everyday scenarios**: alarms and timers with voice stop/snooze, reminders, notes, current and weekly weather (Open-Meteo / Meteosource), internet radio, Home Assistant control, music playback (local library, radio, SoundCloud, YouTube Music), AirPlay 2 audio receiver.
-- **Embedded-hardware friendly**: ARM64 client, clock display with LISTENING/THINKING/SPEAKING indication, physical buttons and volume categories, server-side wake-word detection (Vosk + Whisper), optional native integrations.
+- **Embedded-hardware friendly**: ARM64 client, display states, physical controls and volume categories. Choose server-side Vosk/Whisper or TFLite, or explicitly enable the on-station Go wake detector.
 - **Open and reproducible**: MIT license, Go + Docker, OpenAPI/Swagger and tests for core and client.
 
 **How it works**
@@ -101,7 +101,7 @@ YaGPT turns a Yandex Station Mini 2 (model **YA00020**) into a private, self-hos
 2. Clone the repository and enter the core directory:
 
    ```sh
-   git clone https://github.com/VLYsin/YaGPT.git
+   git clone https://github.com/vlabaturin/YaGPT.git
    cd YaGPT/core
    ```
 
@@ -199,15 +199,15 @@ More: [client/README.md](client/README.md).
 ### What's new
 
 **Server (Core)**
-- Voice providers: server-side Gemini Live API (WebSocket, model selection, quota check), ChatGPT Voice through the official Realtime API or browser bridge; mock provider; local Whisper/Piper/TTS removed (~48 MB image).
+- Voice providers: server-side Gemini Live API (WebSocket, model selection, connection check without audio), ChatGPT Voice through the official Realtime API or browser bridge; mock provider; local Whisper/Piper/TTS removed (~48 MB image).
 - Tools and scenarios: alarms, timers, reminders, notes, stopwatch, weather (today/week, Meteosource key), radio, music control (now playing, repeat, shuffle, like), SoundCloud, YouTube Music (phrases like «включи на ютубе …»), Home Assistant lights/switches/media players.
-- Wake/speech: Vosk + Whisper verification, `/device/v1/wake-check` and `/device/v1/speech-check` filter background music before follow-ups.
+- Wake/speech: [server mode](core/docs/wake-server.md) sends short speech fragments to Core before detection; optional [Go mode](client/docs/wake-local.md) detects the name on the station. A triggered question still goes to Core and the selected voice provider.
 - Protocol and security: authenticated HTTPS device API, jobs/long polling, streaming turn, dialog sessions, localhost-only admin API, security headers/CSP, login rate limit, gzip static cache, 128 MiB memory limit.
-- ChatGPT subscription OAuth (PKCE, `/v1/models`, `/v1/responses`) and adaptive Web UI with model/quota controls.
-- Component settings API/UI (`/v1/components`): AirPlay, bt-proxy, ESPHome, Sendspin and wake engine (server Vosk or local TFLite), with ESPHome API key and Sendspin PSK stored in `state/secrets/`.
+- ChatGPT subscription OAuth (PKCE, `/v1/models`, `/v1/responses`) and a responsive Web UI with model selection. The connection check does not measure remaining quota.
+- Component settings API/UI (`/v1/components`): AirPlay, bt-proxy, ESPHome, Sendspin and wake engine (server Vosk or server TFLite), with ESPHome API key and Sendspin PSK stored in `state/secrets/`.
 
 **Client (station)**
-- Station daemon: HTTPS core connection, VAD capture, bounded dialog with follow-up, retries, per-turn timeout and background gate.
+- Station daemon: HTTPS, local voice-activity detection and one addressed question. After a name alone it waits up to six seconds for a question. The wake client does not replay a failed turn or start listening for another question after a reply.
 - Display/buttons/volume: clock, LISTENING/THINKING/SPEAKING phases, splash, volume categories (music/alarm/speech/timer), monotonic alarm ramp, physical buttons.
 - Alarms/timers/reminders, GStreamer media/radio/SoundCloud/YouTube (AAC/MP4 via qtdemux+faad, googlevideo Range chunks with URL refresh), Spotifyd on demand, Ed25519-signed updates and doctor.
 - AirPlay 2 receiver: embedded station-airplay v0.3.0 (RTSP/mDNS/PTP, AAC-LC, ALAC realtime, ALSA PCM helper), packaged as `yagpt-station-airplay`; refuses to run next to quasar-bridge.
@@ -217,10 +217,16 @@ More: [client/README.md](client/README.md).
 
 ### Updating
 
+**[Core 0.23.0 + client 0.9.0](https://github.com/vlabaturin/YaGPT/releases/tag/v0.23.0).**
+Update Core and the host-side wake scripts first; the station is a separate install.
+A voice turn needs explicit `execute=true` for tools. Per-announcement volume and
+wake modes require the new client. The TFLite model and thresholds are unchanged;
+see [measured limits](STATUS.md).
+
 #### Server (Core)
 1. Back up `state/` and remember the current image tag.
 2. Pull and test: `cd YaGPT && git pull && cd core && go test ./...`.
-3. Rebuild and restart: `docker compose up -d --build --remove-orphans`, verify `/healthz`.
+3. Rebuild and restart: `docker compose up -d --build --no-deps core`, verify `/healthz`.
 4. Rollback: run the previous verified image with an override (`docker compose -f compose.yaml -f rollback.yaml up -d --no-build --pull never core`); do not downgrade over incompatible state.
 
 #### Client (station)
@@ -233,8 +239,8 @@ More: [client/README.md](client/README.md).
 
 - **AirPlay 2 receiver** (`cmd/station-airplay`, `client/scripts/build-airplay.sh`): standalone for YaGPT/Quasar-disabled setups. quasar-bridge v0.6.0+ already embeds the same receiver with Alice voice commands — do not run both (same TCP 7000 / UDP 319/320 ports). The command detects a running `quasar-bridge`/`station-airplay` and refuses to start. Details: [client/docs/airplay.md](client/docs/airplay.md).
 - **bt-proxy** (`client/btproxy/`): makes MPRIS players look like connected Bluetooth phones to stock Alice/maind via a private D-Bus bus and virtual BlueZ devices. Install: `./install.sh --yes` on the station, reboot; rollback: `./uninstall.sh --yes`. Details: [client/docs/bt-proxy.md](client/docs/bt-proxy.md).
-- **Local TFLite wake word**: `core/scripts/wake-tflite.py` (numpy + ai-edge-litert) runs a standard-op TFLite streaming spotter locally; choose it in «Компоненты станции → Wake-слово» and set `YAGPT_WAKE_TFLITE_URL`. See [core/docs/wake-tflite.md](core/docs/wake-tflite.md).
-- **Home Assistant ESPHome / Music Assistant** (`internal/esphomeapi`, `internal/esphomevoice`, `internal/sendspin`, `cmd/station-esphome`): Go foundations for an ESPHome voice satellite (phase 2: plaintext/Noise, audio bridge) and Music Assistant Sendspin player (phase 1 primitives; phase 3 transport/playback next). Details, roadmap and limits: [client/docs/pulsar.md](client/docs/pulsar.md).
+- **Wake word**: [server TFLite](core/docs/wake-tflite.md) uses `YAGPT_WAKE_TFLITE_URL`; the UI selects a server, checks readiness and sets a minimum name score, not a model file. For optional [on-station detection](client/docs/wake-local.md), use `local_wake_model` in the client config. Verify the bundled model first with `wake-test`. Set `"disable_wake":true` in the updated client's config to stop automatic listening, including alarm keywords. This is not a hardware mute.
+- **Home Assistant ESPHome / Music Assistant** (`internal/esphomeapi`, `internal/esphomevoice`, `internal/sendspin`, `cmd/station-esphome`): Go foundations for an ESPHome voice satellite (phase 2: plaintext/Noise, audio bridge) and Music Assistant Sendspin player (PCM transport and playback tested against a mock server; no FLAC/Opus decoding yet). Details, roadmap and limits: [client/docs/pulsar.md](client/docs/pulsar.md).
 
 ### Related projects and no duplication
 
@@ -245,7 +251,7 @@ More: [client/README.md](client/README.md).
 
 ### Releases
 
-Prebuilt artifacts are attached to GitHub Releases: Core server binaries (`linux-amd64`, `linux-arm64`) and the ARM64 station client bundle (station daemon/display/buttons/wake-router, ESPHome satellite, packaged AirPlay receiver) with `SHA256SUMS.txt`. Use the source archives or Docker build from `core/` if you prefer.
+Prebuilt artifacts are attached to [GitHub Releases](https://github.com/vlabaturin/YaGPT/releases/latest): Core server binaries (`linux-amd64`, `linux-arm64`) and the ARM64 station client bundle (station daemon/display/buttons/wake-router, ESPHome satellite, packaged AirPlay receiver) with `SHA256SUMS.txt`. Use the source archives or Docker build from `core/` if you prefer.
 
 ### Donations
 
@@ -309,10 +315,10 @@ YaGPT превращает колонку Яндекс Станция Мини 2
 - для семьи, которой нужно простое голосовое управление: будильники, таймеры, напоминания, заметки, погода, радио и умный дом.
 
 **Какие задачи решает**
-- **Своё ядро вместо облачного ассистента**: голосовой диалог через официальные API (Gemini Live, ChatGPT Voice / OpenAI Realtime) или локальный mock, с выбором моделей и проверкой квот.
+- **Своё ядро вместо облачного ассистента**: голосовой диалог через официальные API (Gemini Live, ChatGPT Voice / OpenAI Realtime) или локальный mock, с выбором моделей и ручной [проверкой подключения к Gemini Live](core/docs/gemini-live.md).
 - **Контроль и приватность**: станция общается с ядром по HTTPS с отдельным сертификатом и токеном устройства; административный UI/API слушает только localhost; ключи, состояние и логи остаются локально и не входят в репозиторий.
 - **Повседневные сценарии**: будильники и таймеры с голосовыми «стоп» и «пауза», напоминания, заметки, погода на сегодня и неделю (Open-Meteo / Meteosource), интернет-радио, управление Home Assistant, воспроизведение музыки (локальная медиатека, радио, SoundCloud, YouTube Music), приёмник AirPlay 2.
-- **Работа на встраиваемом железе**: ARM64-клиент, дисплей часов с индикацией LISTENING/THINKING/SPEAKING, физические кнопки и категории громкости, серверное распознавание wake-слов (Vosk + Whisper), опциональные интеграции.
+- **Работа на встраиваемом железе**: ARM64-клиент, индикация состояний на часах, кнопки и категории громкости. Для слова активации доступны серверные Vosk/Whisper и TFLite либо отдельный Go-детектор на станции.
 - **Открытость и воспроизводимость**: лицензия MIT, Go + Docker, OpenAPI/Swagger и тесты ядра и клиента.
 
 **Как это работает**
@@ -373,7 +379,7 @@ YaGPT превращает колонку Яндекс Станция Мини 2
 2. Клонируйте репозиторий и перейдите в каталог ядра:
 
    ```sh
-   git clone https://github.com/VLYsin/YaGPT.git
+   git clone https://github.com/vlabaturin/YaGPT.git
    cd YaGPT/core
    ```
 
@@ -471,15 +477,15 @@ Docker-образ на Alpine, два слушателя: администрат
 ### Что нового
 
 **Сервер (ядро)**
-- Голосовые провайдеры: серверный Gemini Live API (WebSocket, выбор модели, проверка квот), ChatGPT Voice через официальный Realtime API или браузерный мост; mock-провайдер; локальные Whisper/Piper/TTS удалены (~48 МБ образ).
+- Голосовые провайдеры: серверный Gemini Live API (WebSocket, выбор модели, проверка подключения без аудио), ChatGPT Voice через официальный Realtime API или браузерный мост; mock-провайдер; локальные Whisper/Piper/TTS удалены (~48 МБ образ).
 - Инструменты и сценарии: будильники, таймеры, напоминания, заметки, секундомер, погода (сегодня/неделя, ключ Meteosource), радио, управление музыкой (что играет, повтор, перемешивание, лайк), SoundCloud, YouTube Music (фразы «включи на ютубе …»), Home Assistant (свет, розетки, медиаплееры).
-- Wake и проверка речи: Vosk + проверка Whisper, `/device/v1/wake-check` и `/device/v1/speech-check` отсекают фоновую музыку перед follow-up.
+- Распознавание имени: [серверный режим](core/docs/wake-server.md) передаёт короткие речевые фрагменты в Core до активации, [режим Go](client/docs/wake-local.md) ищет имя на станции. Сам вопрос после активации по-прежнему уходит в Core и голосовому провайдеру.
 - Протокол и безопасность: аутентифицированный HTTPS-API устройства, очередь заданий/long polling, потоковый ход, диалоговые сессии, админ-API только localhost, security-заголовки/CSP, лимит входа, gzip-кэш статики, лимит памяти 128 МиБ.
-- OAuth-подписка ChatGPT (PKCE, `/v1/models`, `/v1/responses`) и адаптивный Web UI с выбором моделей и проверкой квот.
-- Настройки компонентов API/UI (`/v1/components`): AirPlay, bt-proxy, ESPHome, Sendspin и wake-движок (серверный Vosk или локальный TFLite); ключ ESPHome API и PSK Sendspin хранятся в `state/secrets/`.
+- OAuth-подписка ChatGPT (PKCE, `/v1/models`, `/v1/responses`) и адаптивный Web UI с выбором моделей. Проверка подключения не измеряет остаток квоты.
+- Настройки компонентов API/UI (`/v1/components`): AirPlay, bt-proxy, ESPHome, Sendspin и wake-движок (серверный Vosk или TFLite); ключ ESPHome API и PSK Sendspin хранятся в `state/secrets/`.
 
 **Клиент (станция)**
-- Демон станции: подключение к ядру по HTTPS, VAD-захват, ограниченный диалог с follow-up, повторы, таймаут хода и фильтр фона.
+- Демон станции: HTTPS, локальный детектор речи, один вопрос по обращению. После отдельного имени ждёт вопрос до шести секунд. Не повторяет прерванный запрос и не открывает новое окно диалога после ответа.
 - Дисплей/кнопки/громкость: часы, фазы LISTENING/THINKING/SPEAKING, splash, категории громкости (музыка/будильник/речь/таймер), плавный будильник, физические кнопки.
 - Будильники/таймеры/напоминания, медиа/радио/SoundCloud/YouTube через GStreamer (AAC/MP4 через qtdemux+faad, диапазоны googlevideo с обновлением URL), Spotifyd по требованию, подписанные Ed25519 обновления и doctor.
 - Приёмник AirPlay 2: встроенный station-airplay v0.3.0 (RTSP/mDNS/PTP, AAC-LC, realtime ALAC, ALSA PCM-хелпер), упакованный как `yagpt-station-airplay`; отказывается работать рядом с quasar-bridge.
@@ -489,10 +495,16 @@ Docker-образ на Alpine, два слушателя: администрат
 
 ### Обновление
 
+**[Core 0.23.0 + клиент 0.9.0](https://github.com/vlabaturin/YaGPT/releases/tag/v0.23.0).**
+Сначала обновите Core и скрипты распознавания на хосте. Колонка обновляется
+отдельно. Для голосовых инструментов теперь нужен явный `execute=true`, для
+разовой громкости и режимов распознавания — новый клиент. Модель и пороги TFLite
+не менялись, см. [результаты испытаний и ограничения](STATUS.md).
+
 #### Сервер (ядро)
 1. Сделайте резервную копию `state/` и запомните текущий тег образа.
 2. Получите и проверьте: `cd YaGPT && git pull && cd core && go test ./...`.
-3. Пересоберите и перезапустите: `docker compose up -d --build --remove-orphans`, проверьте `/healthz`.
+3. Пересоберите и перезапустите: `docker compose up -d --build --no-deps core`, проверьте `/healthz`.
 4. Откат: запустите предыдущий проверенный образ через override (`docker compose -f compose.yaml -f rollback.yaml up -d --no-build --pull never core`); не понижайте версию поверх несовместимого состояния.
 
 #### Клиент (станция)
@@ -505,8 +517,8 @@ Docker-образ на Alpine, два слушателя: администрат
 
 - **Приёмник AirPlay 2** (`cmd/station-airplay`, `client/scripts/build-airplay.sh`): для автономного YaGPT/отключённого Quasar. В quasar-bridge v0.6.0+ уже встроен тот же приёмник с голосовыми командами Алисы — не запускайте оба (те же порты TCP 7000 / UDP 319/320). Команда обнаруживает работающий `quasar-bridge`/`station-airplay` и отказывается стартовать. Подробности: [client/docs/airplay.md](client/docs/airplay.md).
 - **bt-proxy** (`client/btproxy/`): показывает MPRIS-плееры как подключённые Bluetooth-телефоны штатной Алисе/maind через приватную шину D-Bus и виртуальные устройства BlueZ. Установка: `./install.sh --yes` на станции и перезагрузка; откат: `./uninstall.sh --yes`. Подробности: [client/docs/bt-proxy.md](client/docs/bt-proxy.md).
-- **Локальный TFLite wake-word**: `core/scripts/wake-tflite.py` (numpy + ai-edge-litert) запускает стандартный потоковый TFLite-споттер локально; выберите его в «Компоненты станции → Wake-слово» и задайте `YAGPT_WAKE_TFLITE_URL`. См. [core/docs/wake-tflite.md](core/docs/wake-tflite.md).
-- **Home Assistant ESPHome / Music Assistant** (`internal/esphomeapi`, `internal/esphomevoice`, `internal/sendspin`, `cmd/station-esphome`): Go-основы для ESPHome-спутника (фаза 2: plaintext/Noise, аудиомост) и Sendspin-плеера Music Assistant (фаза 1 — примитивы; фаза 3 — транспорт/воспроизведение). Подробности, план и ограничения: [client/docs/pulsar.md](client/docs/pulsar.md).
+- **Слово активации**: [серверный TFLite](core/docs/wake-tflite.md) использует `YAGPT_WAKE_TFLITE_URL`. В UI можно выбрать серверный движок, проверить его и задать порог, но не заменить файл модели. Для [локальной проверки имени на станции](client/docs/wake-local.md) есть `local_wake_model` в конфиге клиента и офлайн-тест `wake-test`. Чтобы отключить фоновое прослушивание (включая команды звонка), задайте `"disable_wake":true` в конфиге обновлённого клиента. Это не аппаратный mute.
+- **Home Assistant ESPHome / Music Assistant** (`internal/esphomeapi`, `internal/esphomevoice`, `internal/sendspin`, `cmd/station-esphome`): Go-основы для ESPHome-спутника (фаза 2: plaintext/Noise, аудиомост) и Sendspin-плеера Music Assistant (передача и воспроизведение PCM проверены с имитатором сервера; декодирования FLAC/Opus пока нет). Подробности, план и ограничения: [client/docs/pulsar.md](client/docs/pulsar.md).
 
 ### Смежные проекты и отсутствие дублирования
 
@@ -517,7 +529,7 @@ Docker-образ на Alpine, два слушателя: администрат
 
 ### Релизы
 
-Собранные артефакты прикреплены к GitHub Releases: бинарники ядра (`linux-amd64`, `linux-arm64`) и ARM64-комплект клиента станции (демон/дисплей/кнопки/wake-роутер, ESPHome-спутник, упакованный AirPlay-приёмник) с `SHA256SUMS.txt`. При желании используйте архивы исходников или сборку Docker из `core/`.
+Собранные артефакты прикреплены к [GitHub Releases](https://github.com/vlabaturin/YaGPT/releases/latest): бинарники ядра (`linux-amd64`, `linux-arm64`) и ARM64-комплект клиента станции (демон/дисплей/кнопки/wake-роутер, ESPHome-спутник, упакованный AirPlay-приёмник) с `SHA256SUMS.txt`. При желании используйте архивы исходников или сборку Docker из `core/`.
 
 ### Донаты
 

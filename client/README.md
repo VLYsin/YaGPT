@@ -28,6 +28,7 @@ YaGPT Client is the station side of the platform for **Yandex Station Mini 2, mo
 - `cmd/station-esphome` — ESPHome Native API voice satellite for Home Assistant (phase 2: plaintext/Noise, mic capture and TTS playback bridge).
 - `cmd/station-sendspin` — Sendspin player@v1 client: connects to a Sendspin server (Music Assistant), outputs received PCM s16le to stdout/file (phase 3).
 - `internal/wakediag` — wake diagnostics.
+- `internal/spotter` — optional Go-only wake detector for the bundled model. See [configuration, offline wake-test and limitations](docs/wake-local.md). Detection is local, voice replies are not.
 - `internal/esphomeapi` — ESPHome Native API framing, protobuf codec, voice-assistant server and Noise_NNpsk0 encryption (phase 2).
 - `internal/esphomevoice` — Voice Assistant satellite state machine, capture/TTS playback bridge and command-based audio (phase 2).
 - `internal/sendspin` — Sendspin identity, messages and binary primitives (phase 1) plus WebSocket/Noise KKpsk2 transport and player@v1 PCM client (phase 3).
@@ -64,6 +65,8 @@ Station installation (paths, `config.json`, init script) and update steps: [Root
 ### Station data
 
 Device configuration and state (`/data/opt/etc/yagpt-client/config.json` and neighbors) live only on the device and are not part of this repository.
+
+By default, `serve` starts the wake listener when the microphone is available and the native service is not using it. It sends short VAD snippets to Core **before** activation. On an updated client, use [local detection](docs/wake-local.md) or set `"disable_wake":true` to disable automatic capture, including alarm keywords. Restart the client after editing. This is not a global microphone mute.
 
 ### Bluetooth proxy (bt-proxy)
 
@@ -113,6 +116,7 @@ YaGPT Client — клиентская часть платформы для **С�
 - `cmd/station-esphome` — голосовой спутник ESPHome Native API для Home Assistant (фаза 2: plaintext/Noise, захват микрофона и воспроизведение TTS).
 - `cmd/station-sendspin` — клиент Sendspin player@v1: подключается к Sendspin-серверу (Music Assistant), выводит принятый PCM s16le в stdout/файл (фаза 3).
 - `internal/wakediag` — диагностика wake-событий.
+- `internal/spotter` — опциональный Go-детектор имени для комплектной модели. См. [настройку, офлайн-тест и ограничения](docs/wake-local.md). Определение имени локальное, ответы требуют подключения к Core.
 - `internal/esphomeapi` — фрейминг, protobuf-кодек, сервер voice assistant и Noise_NNpsk0-шифрование ESPHome Native API (фаза 2).
 - `internal/esphomevoice` — автомат голосового спутника, мост захвата/TTS и командное аудио (фаза 2).
 - `internal/sendspin` — идентичность, сообщения и бинарные примитивы Sendspin (фаза 1) плюс WebSocket/Noise KKpsk2 транспорт и PCM-клиент player@v1 (фаза 3).
@@ -149,6 +153,8 @@ VERSION=0.3.0 sh scripts/build-airplay.sh /tmp/yagpt-station-airplay
 ### Данные станции
 
 Конфигурация и состояние устройства (`/data/opt/etc/yagpt-client/config.json` и рядом) хранятся только на станции и в репозиторий не входят.
+
+По умолчанию `serve` запускает слушатель, если микрофон доступен и не занят штатным ПО. Короткие фрагменты речи отправляются в Core **до** активации. В обновлённом клиенте можно выбрать [локальное распознавание](docs/wake-local.md) или задать `"disable_wake":true` и перезапустить клиент, чтобы отключить фоновый захват, включая команды звонка. Это не общее отключение микрофона.
 
 ### Bluetooth-прокси (bt-proxy)
 

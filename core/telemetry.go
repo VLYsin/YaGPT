@@ -18,6 +18,8 @@ type telemetryStore struct {
 	sample atomic.Pointer[deviceTelemetry]
 }
 type deviceTelemetry struct {
+	WakeListener   string `json:"wake_listener,omitempty"`
+	WakeEvent      string `json:"wake_event,omitempty"`
 	LightingState  string `json:"lighting_state,omitempty"`
 	LightingDigest string `json:"lighting_digest,omitempty"`
 	deviceExtraMetrics
@@ -113,6 +115,24 @@ func parseTelemetry(b []byte) (deviceTelemetry, error) {
 				t.DialogReady = &v
 			default:
 				t.Busy = &v
+			}
+		case "wake_listener":
+			if json.Unmarshal(raw, &t.WakeListener) != nil {
+				return t, bad
+			}
+			switch t.WakeListener {
+			case "server", "local_go", "disabled", "native_owner", "mic_unavailable", "audio_busy", "model_error", "capture_error", "listening", "processing":
+			default:
+				return t, bad
+			}
+		case "wake_event":
+			if json.Unmarshal(raw, &t.WakeEvent) != nil {
+				return t, bad
+			}
+			switch t.WakeEvent {
+			case "no_question", "filtered", "recognizer_failed", "command", "played", "turn_failed":
+			default:
+				return t, bad
 			}
 		case "wake_last_mode":
 			if json.Unmarshal(raw, &t.WakeMode) != nil || (t.WakeMode != "listen" && t.WakeMode != "dialog") {
